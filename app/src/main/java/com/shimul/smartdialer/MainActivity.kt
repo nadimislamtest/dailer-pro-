@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -81,6 +83,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var number by remember { mutableStateOf("") }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
+    var featureRefresh by remember { mutableIntStateOf(0) }
+    val isBangla = remember(featureRefresh) { ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("language","en")=="bn" }
+    val accentColor = remember(featureRefresh) { when(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("accent","cyan")) { "violet" -> Color(0xFFB69CFF); "green" -> Color(0xFF59D6A0); "orange" -> Color(0xFFFFB36B); else -> Color(0xFF66D9FF) } }
     var showDialer by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var showCallingCard by remember { mutableStateOf(true) }
@@ -99,12 +104,12 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val bg = if (dark) Color(0xFF080D18) else Color(0xFFF4F7FC)
     val card = if (dark) Color(0xFF141E30) else Color.White
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=Color(0xFF66D9FF), background=bg, surface=card) else lightColorScheme(primary=Color(0xFF087EBA))) {
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=accentColor, background=bg, surface=card) else lightColorScheme(primary=accentColor)) {
         Scaffold(containerColor=bg, topBar={
             Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
-                    Text("Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { openGoogleContacts(ctx) })
+                    Text(if(isBangla) "কন্টাক্ট খুঁজুন" else "Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { page=Page.Contacts })
                     IconButton(onClick={openGoogleContacts(ctx)}) { Icon(Icons.Default.Mic,"Voice search / contacts",tint=fg) }
                 }
                 if(page==Page.Home) LazyRow(
@@ -127,9 +132,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             }
         },
             bottomBar={ NavigationBar(containerColor=card) {
-                NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text("Home")})
-                NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text("Keypad")})
-                NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text("Contacts")})
+                NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text(if(isBangla) "হোম" else "Home")})
+                NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text(if(isBangla) "কিপ্যাড" else "Keypad")})
+                NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text(if(isBangla) "কন্টাক্ট" else "Contacts")})
             }}
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
@@ -155,7 +160,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
-                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings})
+                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
                 }
             }
         }
@@ -199,7 +204,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     if(call!=null && state!=Call.STATE_DISCONNECTED) {
         val number=call.details.handle?.schemeSpecificPart ?: "Unknown caller"
         val label=when(state){Call.STATE_RINGING->"Incoming call";Call.STATE_ACTIVE->"Call in progress";Call.STATE_DIALING,Call.STATE_CONNECTING->"Calling";Call.STATE_HOLDING->"Call on hold";else->"Call"}
-        Column(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(20.dp)).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().pointerInput(call,state) { var drag=0f; detectHorizontalDragGestures(onHorizontalDrag={change,amount->drag+=amount;change.consume()},onDragEnd={if(state==Call.STATE_RINGING){if(drag>80f) runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}; if(drag < -80f) runCatching{call.reject(false,null)} };drag=0f}) }.padding(top=8.dp).background(card,RoundedCornerShape(20.dp)).padding(14.dp)) {
             Text(label,color=fg,fontWeight=FontWeight.Bold,fontSize=17.sp)
             Text(number,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=3.dp))
             if(isLocallyReportedSpam(LocalContext.current,number)) Text("⚠ Locally reported spam number",color=Color(0xFFFF7777),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=4.dp))
@@ -397,7 +402,7 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     return out
 }
 
-@Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit,onRecordings:()->Unit) {
+@Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit,onRecordings:()->Unit,onFeatureChanged:()->Unit) {
     val context = LocalContext.current
     var showSpamManager by remember { mutableStateOf(false) }
     var showAssisted by remember { mutableStateOf(false) }
@@ -449,8 +454,8 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})
-        if(showDisplay) DisplayOptionsDialog(context,{showDisplay=false})
-        if(showLanguage) LanguageDialog(context,{showLanguage=false})
+        if(showDisplay) DisplayOptionsDialog(context,{showDisplay=false;onFeatureChanged()})
+        if(showLanguage) LanguageDialog(context,{showLanguage=false;onFeatureChanged()})
     }
 }
 

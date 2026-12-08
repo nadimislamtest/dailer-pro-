@@ -132,7 +132,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     }
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
-                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions)
+                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings})
                 }
             }
         }
@@ -321,20 +321,36 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     return out
 }
 
-@Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit) {
+@Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit,onRecordings:()->Unit) {
     val context = LocalContext.current
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
-    Text("Settings",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(vertical=16.dp))
-    Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
-    SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
-    SettingRow("Permissions","Review contacts, call log, microphone and notification permissions",card,fg,onPermissions)
-    SettingRow("Enable VoIP auto recording","Allow Smart Dialer Pro in Android Accessibility settings",card,fg,{ runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
-    var showRecordingInfo by remember { mutableStateOf(false) }
-    SettingRow("Recording status","Tap to view recording engine status and setup",card,fg,{showRecordingInfo=true})
-    if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM calls: automatic recording is attempted when the call becomes active. VoIP: enable the Accessibility monitor. Whether both sides are captured depends on the Honor 400 audio route. Check the Recording Library after a test call.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
-    SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
-    SettingRow("Language","English interface",card,fg,{Toast.makeText(context,"Bangla language support is not available in this build yet",Toast.LENGTH_SHORT).show()})
-    SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
-    SettingRow("About Smart Dialer Pro","Version 1.2.1 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.2.1",Toast.LENGTH_SHORT).show()})
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
+        Text("Settings",fontSize=28.sp,fontWeight=FontWeight.Medium,color=fg,modifier=Modifier.padding(vertical=20.dp))
+        Text("Call Assist",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,bottom=8.dp))
+        SettingRow("Caller ID & spam","Caller identification and spam protection",card,fg,{Toast.makeText(context,"Caller ID depends on your phone and carrier services",Toast.LENGTH_LONG).show()})
+        Text("General",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=18.dp,bottom=8.dp))
+        SettingRow("Accessibility","Manage call monitor and assistive services",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))}})
+        SettingRow("Assisted dialing","Country code and dialing assistance",card,fg,{Toast.makeText(context,"Assisted dialing uses your SIM and Android phone settings",Toast.LENGTH_LONG).show()})
+        SettingRow("Blocked numbers","Manage blocked callers",card,fg,{runCatching{context.startActivity(Intent("android.settings.BLOCKED_NUMBER_SETTINGS"))}.onFailure{Toast.makeText(context,"Blocked numbers settings unavailable",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Calling accounts","SIM and calling account preferences",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS))}.onFailure{Toast.makeText(context,"Open SIM settings from Android Settings",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Display options","Contact and call display preferences",card,fg,{Toast.makeText(context,"Display options are managed below in Smart Dialer preferences",Toast.LENGTH_SHORT).show()})
+        SettingRow("Incoming call gesture","Incoming call handling options",card,fg,{Toast.makeText(context,"Incoming call gestures depend on the system phone app",Toast.LENGTH_LONG).show()})
+        SettingRow("Sounds and vibration","Ringtone, keypad tones and vibration",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))}})
+        SettingRow("Voicemail","Voicemail settings from your carrier",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_CALL_SETTINGS))}.onFailure{Toast.makeText(context,"Voicemail settings unavailable",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
+        Text("Smart Dialer Pro",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
+        Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
+        SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
+        SettingRow("Permissions","Contacts, call log, microphone and notification access",card,fg,onPermissions)
+        SettingRow("Enable VoIP auto recording","Open Android Accessibility settings",card,fg,{runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }})
+        var showRecordingInfo by remember { mutableStateOf(false) }
+        SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM and VoIP call-audio capture depends on Android audio routing and the specific app/device. Enable the Accessibility monitor for supported VoIP apps, make a test call, then check the Recording Library. Both-side audio is not guaranteed on every route.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
+        SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
+        SettingRow("Language","English interface",card,fg,{Toast.makeText(context,"Bangla language support is not available in this build yet",Toast.LENGTH_SHORT).show()})
+        SettingRow("Recording & privacy","Device compatibility and participant consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
+        SettingRow("About Smart Dialer Pro","Version 1.3.0 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.3.0",Toast.LENGTH_SHORT).show()})
+    }
 }
 @Composable private fun SettingRow(title:String,subtitle:String,card:Color,fg:Color,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable(onClick=onClick).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,color=fg,fontWeight=FontWeight.Medium);Text(subtitle,color=fg.copy(alpha=.6f),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg)}}

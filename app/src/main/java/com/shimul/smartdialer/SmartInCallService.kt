@@ -31,6 +31,6 @@ class SmartInCallService : InCallService() {
     }
 }
 object SmartCallState {
-    @Volatile var currentCall by mutableStateOf<Call?>(null)
+    var currentCall by mutableStateOf<Call?>(null)
     var state by mutableIntStateOf(Call.STATE_DISCONNECTED)
 }

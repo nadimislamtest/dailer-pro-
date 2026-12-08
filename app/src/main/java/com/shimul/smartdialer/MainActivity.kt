@@ -199,13 +199,16 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
 }
 
 @Composable private fun ActiveCallPanel(fg:Color,card:Color) {
+    val context=LocalContext.current
     val call=SmartCallState.currentCall
     val state=SmartCallState.state
     if(call!=null && state!=Call.STATE_DISCONNECTED) {
         val number=call.details.handle?.schemeSpecificPart ?: "Unknown caller"
+        val contactName=lookupCallerName(context,number)
         val label=when(state){Call.STATE_RINGING->"Incoming call";Call.STATE_ACTIVE->"Call in progress";Call.STATE_DIALING,Call.STATE_CONNECTING->"Calling";Call.STATE_HOLDING->"Call on hold";else->"Call"}
         Column(Modifier.fillMaxWidth().pointerInput(call,state) { var drag=0f; detectHorizontalDragGestures(onHorizontalDrag={change,amount->drag+=amount;change.consume()},onDragEnd={if(state==Call.STATE_RINGING){if(drag>80f) runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}; if(drag < -80f) runCatching{call.reject(false,null)} };drag=0f}) }.padding(top=8.dp).background(card,RoundedCornerShape(20.dp)).padding(14.dp)) {
             Text(label,color=fg,fontWeight=FontWeight.Bold,fontSize=17.sp)
+            if(contactName!=null) Text(contactName,color=fg,fontWeight=FontWeight.SemiBold,fontSize=16.sp,modifier=Modifier.padding(top=3.dp))
             Text(number,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=3.dp))
             if(isLocallyReportedSpam(LocalContext.current,number)) Text("⚠ Locally reported spam number",color=Color(0xFFFF7777),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=4.dp))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -353,6 +356,11 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
         }
     }
 }
+private fun lookupCallerName(context:Context,number:String):String? {
+    if(number.isBlank() || ContextCompat.checkSelfPermission(context,Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED) return null
+    return runCatching { context.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(number)),arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null } }.getOrNull()
+}
+
 private fun isLocallyReportedSpam(ctx:Context,number:String):Boolean = ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getStringSet("spam_numbers", emptySet())?.contains(number.filter{it.isDigit()})==true
 
 private fun loadCalls(ctx:Context):List<CallItem> {

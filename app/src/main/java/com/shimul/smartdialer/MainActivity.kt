@@ -86,7 +86,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit) {
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color) {
     var query by remember { mutableStateOf("") }
     Text("Dial a number", color=fg, fontSize=22.sp, fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=18.dp,bottom=12.dp))
-    OutlinedTextField(value=number,onValueChange=onNumber,modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Phone number")},trailingIcon={IconButton(onClick={ { if(number.isNotEmpty()) onNumber(number.dropLast(1)) } }){Icon(Icons.Default.Backspace,"Delete")}})
+    OutlinedTextField(value=number,onValueChange=onNumber,modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Phone number")},trailingIcon={IconButton(onClick={ if(number.isNotEmpty()) onNumber(number.dropLast(1)) }){Icon(Icons.Default.Backspace,"Delete")}})
     val ctx= LocalContext.current
     val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
     Spacer(Modifier.height(14.dp))
@@ -123,7 +123,7 @@ private fun loadContacts(ctx:Context):List<Pair<String,String>> {
 }
 @Composable private fun RecordingPanel(card:Color,fg:Color) {
     Column(Modifier.fillMaxWidth().padding(top=20.dp)) {
-        Icon(Icons.Default.Mic,size=42.dp,tint=Color(0xFF54C9F2))
+        Icon(Icons.Default.Mic,contentDescription=null,modifier=Modifier.size(42.dp),tint=Color(0xFF54C9F2))
         Text("Recording compatibility",fontSize=23.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(top=12.dp))
         Text("Android limits access to cellular-call and third-party VoIP audio. Shizuku does not automatically remove these restrictions.",color=fg,modifier=Modifier.padding(top=8.dp))
         listOf("SIM calls","WhatsApp","IMO","Messenger","Telegram","Other VoIP apps").forEach { app ->

@@ -92,7 +92,6 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var showCallingCard by remember { mutableStateOf(true) }
     var showCardEditor by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
-    val ctx = LocalContext.current
     val requestCall: (String) -> Unit = { raw ->
         if(raw.isNotBlank()) {
             val prefs=ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
             val rm = getSystemService(RoleManager::class.java)
             if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER))
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER), 41)
+            else Toast.makeText(this,"Smart Dialer Pro is already the default phone app",Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(Intent.ACTION_DIAL))
         }
@@ -95,7 +96,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)) {
                 ActiveCallPanel(fg,card)
                 when(page) {
-                    Page.Favorites -> ContactList(card,fg,true,refresh,{refresh++})
+                    Page.Favorites -> ContactList(card,fg,true,refresh,{refresh++},requestCall)
                     Page.Recents -> {
                         Text("Recent calls",color=fg,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
                         RecentCalls(card,fg,refresh,{ number=it;showDialer=true },requestCall)
@@ -104,7 +105,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                             DialerPanel(number,{number=it},card,fg,requestCall)
                         }
                     }
-                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++})
+                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions)
                 }
@@ -163,6 +164,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
 }
 
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
+    val ctx=LocalContext.current
     Text("Dial a number", color=fg, fontSize=20.sp, fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=6.dp,bottom=8.dp))
     OutlinedTextField(value=number,onValueChange=onNumber,modifier=Modifier.fillMaxWidth(),singleLine=true,readOnly=true,label={Text("Phone number")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),trailingIcon={IconButton(onClick={ if(number.isNotEmpty()) onNumber(number.dropLast(1)) }){Icon(Icons.Default.Backspace,"Delete")}})
     val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
@@ -170,20 +172,20 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         row.forEach { key -> Box(Modifier.padding(3.dp).size(58.dp).background(card,CircleShape).clickable { onNumber(number+key) },contentAlignment=Alignment.Center){Text(key,color=fg,fontSize=23.sp,fontWeight=FontWeight.Medium)} }
     }
     Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.Center) {
-        Button(onClick={ if(number.isNotBlank()) onCall(number) else Toast.makeText(LocalContext.current,"Enter a phone number first",Toast.LENGTH_SHORT).show() },shape=RoundedCornerShape(22.dp)) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call") }
+        Button(onClick={ if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show() },shape=RoundedCornerShape(22.dp)) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call") }
         Spacer(Modifier.width(12.dp))
         OutlinedButton(onClick={onNumber("")}) { Icon(Icons.Default.Clear,null); Text("Clear") }
     }
 }
 
-@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit) {
+@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     var query by remember { mutableStateOf("") }
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
     val contacts= remember(refresh,allowed,favoritesOnly) { if(allowed) loadContacts(ctx).filter{!favoritesOnly || it.starred} else emptyList() }
     Column {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(if(favoritesOnly) "Favorites" else "Contacts",fontSize=22.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.weight(1f).padding(vertical=12.dp))
+            Column(Modifier.weight(1f).padding(vertical=8.dp)) { Text(if(favoritesOnly) "Favorites" else "Google Contacts",fontSize=22.sp,fontWeight=FontWeight.Bold,color=fg); Text("Synced contacts from your Google account appear here",fontSize=10.sp,color=fg.copy(alpha=.6f)) }
             IconButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE))}}){Icon(Icons.Default.PersonAdd,"Add contact",tint=fg)}
         }
         OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
@@ -254,7 +256,7 @@ private fun loadCalls(ctx:Context):List<CallItem> {
         }
         Text("Call audio capture compatibility",fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(top=16.dp))
         listOf("SIM / cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach { label ->
-            Row(Modifier.fillMaxWidth().padding(top=7.dp).background(card,RoundedCornerShape(14.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top=7.dp).background(card,RoundedCornerShape(14.dp)).clickable { Toast.makeText(ctx,"$label: test with a real call to verify supported audio channels",Toast.LENGTH_LONG).show() }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium);Text("Requires device-specific verification",color=fg.copy(alpha=.65f),fontSize=11.sp)}
                 Icon(Icons.Default.Info,null,tint=Color(0xFF55C8EF))
             }
@@ -282,7 +284,7 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     var showRecordingInfo by remember { mutableStateOf(false) }
     SettingRow("Recording status","Tap to view recording engine status and setup",card,fg,{showRecordingInfo=true})
     if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM calls: automatic recording is attempted when the call becomes active. VoIP: enable the Accessibility monitor. Whether both sides are captured depends on the Honor 400 audio route. Check the Recording Library after a test call.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
-    SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{runCatching { if(Shizuku.pingBinder() && Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }})
+    SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
     SettingRow("Language","English interface",card,fg,{Toast.makeText(context,"Bangla language support is not available in this build yet",Toast.LENGTH_SHORT).show()})
     SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
     SettingRow("About Smart Dialer Pro","Version 1.2.1 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.2.1",Toast.LENGTH_SHORT).show()})

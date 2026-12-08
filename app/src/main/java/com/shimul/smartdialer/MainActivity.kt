@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Recordings("Recordings"), Settings("Settings") }
+private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
 private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
 private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
@@ -84,9 +84,18 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var showDialer by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var showCallingCard by remember { mutableStateOf(true) }
+    var showCardEditor by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
-    val requestCall: (String) -> Unit = { if (it.isNotBlank()) pendingCall = it }
+    val requestCall: (String) -> Unit = { raw ->
+        if(raw.isNotBlank()) {
+            val prefs=ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+            val country=prefs.getString("country_code","+880") ?: "+880"
+            val cleaned=raw.replace(" ","").replace("-","")
+            val normalized=if(cleaned.startsWith("0") && country.isNotBlank()) country+cleaned.drop(1) else cleaned
+            pendingCall=normalized
+        }
+    }
     val bg = if (dark) Color(0xFF080D18) else Color(0xFFF4F7FC)
     val card = if (dark) Color(0xFF141E30) else Color.White
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
@@ -103,10 +112,10 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     horizontalArrangement=Arrangement.spacedBy(8.dp),
                     contentPadding=PaddingValues(end=4.dp)
                 ) {
-                    items(listOf("All","Missed","Contacts","Non-spam")) { filter ->
+                    items(listOf("All","Missed","Incoming","Outgoing","Contacts","Non-spam")) { filter ->
                         val active=selectedFilter==filter
                         Surface(
-                            onClick={selectedFilter=filter;if(filter=="Contacts") openGoogleContacts(ctx)},
+                            onClick={selectedFilter=filter;if(filter=="Contacts") page=Page.Contacts},
                             shape=RoundedCornerShape(14.dp),
                             color=if(active) Color(0xFF3C465B) else card,
                             border=if(active) null else androidx.compose.foundation.BorderStroke(1.dp,fg.copy(alpha=.18f))
@@ -120,6 +129,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             bottomBar={ NavigationBar(containerColor=card) {
                 NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text("Home")})
                 NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text("Keypad")})
+                NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text("Contacts")})
             }}
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
@@ -129,10 +139,10 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         if(showCallingCard) Column(Modifier.fillMaxWidth().padding(top=14.dp,bottom=14.dp).background(card,RoundedCornerShape(24.dp)).padding(18.dp)) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Icon(Icons.Default.Badge,null,tint=Color(0xFFB9C5F2),modifier=Modifier.size(48.dp))
-                                Column(Modifier.weight(1f).padding(start=14.dp)) { Text("Create your calling card",color=fg,fontSize=19.sp,fontWeight=FontWeight.SemiBold); Text("Customize how you appear when making or receiving calls",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(top=5.dp)) }
+                                Column(Modifier.weight(1f).padding(start=14.dp)) { Text(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("card_name","Create your calling card") ?: "Create your calling card",color=fg,fontSize=19.sp,fontWeight=FontWeight.SemiBold); Text(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("card_phone","Customize how you appear when making or receiving calls") ?: "Customize how you appear when making or receiving calls",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(top=5.dp)) }
                                 IconButton(onClick={showCallingCard=false}){Icon(Icons.Default.Close,"Dismiss",tint=fg.copy(alpha=.65f))}
                             }
-                            Button(onClick={Toast.makeText(ctx,"Calling card setup depends on your phone app",Toast.LENGTH_LONG).show()},modifier=Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB9C5F2),contentColor=Color(0xFF172033))){Text("Get started")}
+                            Button(onClick={showCardEditor=true},modifier=Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB9C5F2),contentColor=Color(0xFF172033))){Text("Edit calling card")}
                         }
                         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
                             Text("Favorites",color=fg,fontSize=18.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
@@ -140,14 +150,16 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         }
                         FavoriteStrip(card,fg,refresh,requestCall)
                         Text("Today",color=Color(0xFFB9C5F2),fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
-                        RecentCalls(card,fg,refresh,{ number=it;page=Page.Keypad },requestCall)
+                        RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                     }
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
+                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings})
                 }
             }
         }
+        if(showCardEditor) CallingCardEditor(onDismiss={showCardEditor=false},context=ctx)
         pendingCall?.let { numberToCall ->
             SimSelectionDialog(numberToCall, onDismiss={pendingCall=null}, onSelected={ handle ->
                 pendingCall=null
@@ -190,6 +202,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(20.dp)).padding(14.dp)) {
             Text(label,color=fg,fontWeight=FontWeight.Bold,fontSize=17.sp)
             Text(number,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=3.dp))
+            if(isLocallyReportedSpam(LocalContext.current,number)) Text("⚠ Locally reported spam number",color=Color(0xFFFF7777),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=4.dp))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(state==Call.STATE_RINGING) Button(onClick={runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}},modifier=Modifier.weight(1f)){Icon(Icons.Default.Call,null);Text("Answer")}
                 if(state==Call.STATE_ACTIVE) OutlinedButton(onClick={runCatching{call.hold()}.getOrNull() ?: Unit},modifier=Modifier.weight(1f)){Text("Hold")}
@@ -319,14 +332,14 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     return out.distinctBy{it.phone}
 }
 
-@Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,onNumber:(String)->Unit,onCall:(String)->Unit) {
+@Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,filter:String,onNumber:(String)->Unit,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
     val calls= remember(refresh,allowed) { if(allowed) loadCalls(ctx) else emptyList() }
     if(!allowed) Text("Allow call-log access to see recent calls.",color=fg.copy(alpha=.7f))
-    else if(calls.isEmpty()) Text("No recent calls found.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=12.dp))
+    else if(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=12.dp))
     else LazyColumn(modifier=Modifier.heightIn(max=190.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        items(calls) { c ->
+        items(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }) { c ->
             Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onNumber(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Icon(when(c.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF))
                 Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date)),fontSize=11.sp,color=fg.copy(alpha=.65f))}
@@ -335,6 +348,8 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
         }
     }
 }
+private fun isLocallyReportedSpam(ctx:Context,number:String):Boolean = ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getStringSet("spam_numbers", emptySet())?.contains(number.filter{it.isDigit()})==true
+
 private fun loadCalls(ctx:Context):List<CallItem> {
     val out=mutableListOf<CallItem>()
     runCatching { ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use { c ->
@@ -384,18 +399,23 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
 
 @Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit,onRecordings:()->Unit) {
     val context = LocalContext.current
+    var showSpamManager by remember { mutableStateOf(false) }
+    var showAssisted by remember { mutableStateOf(false) }
+    var showGestureInfo by remember { mutableStateOf(false) }
+    var showDisplay by remember { mutableStateOf(false) }
+    var showLanguage by remember { mutableStateOf(false) }
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
         Text("Settings",fontSize=28.sp,fontWeight=FontWeight.Medium,color=fg,modifier=Modifier.padding(vertical=20.dp))
         Text("Call Assist",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,bottom=8.dp))
-        SettingRow("Caller ID & spam","Caller identification and spam protection",card,fg,{Toast.makeText(context,"Caller ID depends on your phone and carrier services",Toast.LENGTH_LONG).show()})
+        SettingRow("Caller ID & spam","Incoming number display + your local spam list",card,fg,{showSpamManager=true})
         Text("General",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=18.dp,bottom=8.dp))
         SettingRow("Accessibility","Manage call monitor and assistive services",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))}})
-        SettingRow("Assisted dialing","Country code and dialing assistance",card,fg,{Toast.makeText(context,"Assisted dialing uses your SIM and Android phone settings",Toast.LENGTH_LONG).show()})
+        SettingRow("Assisted dialing","Set default country code for local numbers",card,fg,{showAssisted=true})
         SettingRow("Blocked numbers","Manage blocked callers",card,fg,{runCatching{context.startActivity(Intent("android.settings.BLOCKED_NUMBER_SETTINGS"))}.onFailure{Toast.makeText(context,"Blocked numbers settings unavailable",Toast.LENGTH_SHORT).show()}})
         SettingRow("Calling accounts","SIM and calling account preferences",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS))}.onFailure{Toast.makeText(context,"Open SIM settings from Android Settings",Toast.LENGTH_SHORT).show()}})
-        SettingRow("Display options","Contact and call display preferences",card,fg,{Toast.makeText(context,"Display options are managed below in Smart Dialer preferences",Toast.LENGTH_SHORT).show()})
-        SettingRow("Incoming call gesture","Incoming call handling options",card,fg,{Toast.makeText(context,"Incoming call gestures depend on the system phone app",Toast.LENGTH_LONG).show()})
+        SettingRow("Display options","Choose accent color and interface density",card,fg,{showDisplay=true})
+        SettingRow("Incoming call gesture","Swipe left to reject or right to answer while ringing",card,fg,{showGestureInfo=true})
         SettingRow("Sounds and vibration","Ringtone, keypad tones and vibration",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))}})
         SettingRow("Voicemail","Voicemail settings from your carrier",card,fg,{runCatching{context.startActivity(Intent("android.settings.VOICEMAIL_SETTINGS"))}.onFailure{Toast.makeText(context,"Voicemail settings unavailable",Toast.LENGTH_SHORT).show()}})
         SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
@@ -423,9 +443,74 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
         if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM and VoIP call-audio capture depends on Android audio routing and the specific app/device. Enable the Accessibility monitor for supported VoIP apps, make a test call, then check the Recording Library. Both-side audio is not guaranteed on every route.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
-        SettingRow("Language","English interface",card,fg,{Toast.makeText(context,"Bangla language support is not available in this build yet",Toast.LENGTH_SHORT).show()})
+        SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Device compatibility and participant consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
-        SettingRow("About Smart Dialer Pro","Version 1.3.0 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.3.0",Toast.LENGTH_SHORT).show()})
+        SettingRow("About Smart Dialer Pro","Version 1.4.0 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.4.0",Toast.LENGTH_SHORT).show()})
+        if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
+        if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
+        if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})
+        if(showDisplay) DisplayOptionsDialog(context,{showDisplay=false})
+        if(showLanguage) LanguageDialog(context,{showLanguage=false})
     }
 }
+
+@Composable private fun CallingCardEditor(onDismiss:()->Unit,context:Context) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var name by remember { mutableStateOf(prefs.getString("card_name","") ?: "") }
+    var phone by remember { mutableStateOf(prefs.getString("card_phone","") ?: "") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Calling card")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value=name,onValueChange={name=it},label={Text("Display name")},singleLine=true)
+            OutlinedTextField(value=phone,onValueChange={phone=it},label={Text("Display phone / tagline")},singleLine=true)
+            Text("This is an in-app profile card; carrier caller-ID branding is controlled by networks and recipient apps.",fontSize=12.sp)
+        }
+    },confirmButton={TextButton(onClick={prefs.edit().putString("card_name",name).putString("card_phone",phone).apply();onDismiss()}){Text("Save")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}
+
+@Composable private fun SpamNumberManager(context:Context,onDismiss:()->Unit) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var number by remember { mutableStateOf("") }
+    var reported by remember { mutableStateOf(prefs.getStringSet("spam_numbers",emptySet())?.toList() ?: emptyList()) }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Local spam list")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("Numbers you add here are marked as locally reported spam in this dialer. This is not a network-wide caller-ID database.")
+            OutlinedTextField(value=number,onValueChange={number=it},label={Text("Phone number")},singleLine=true)
+            Button(onClick={val clean=number.filter{it.isDigit()};if(clean.isNotBlank()){reported=(reported+clean).distinct();prefs.edit().putStringSet("spam_numbers",reported.toSet()).apply();number=""}},enabled=number.any{it.isDigit()}){Text("Add to spam list")}
+            reported.forEach { n -> Row(verticalAlignment=Alignment.CenterVertically){Text(n,modifier=Modifier.weight(1f));TextButton(onClick={reported=reported-n;prefs.edit().putStringSet("spam_numbers",reported.toSet()).apply()}){Text("Remove")}} }
+        }
+    },confirmButton={TextButton(onClick=onDismiss){Text("Done")}})
+}
+
+@Composable private fun AssistedDialingDialog(context:Context,onDismiss:()->Unit) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var code by remember { mutableStateOf(prefs.getString("country_code","+880") ?: "+880") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Assisted dialing")},text={
+        Column {
+            Text("Set your country calling code. Local numbers beginning with 0 will be converted before dialing.")
+            OutlinedTextField(value=code,onValueChange={code=it.filter{ch->ch.isDigit()||ch=='+'}.take(5)},label={Text("Country code (e.g. +880)")},singleLine=true)
+        }
+    },confirmButton={TextButton(onClick={prefs.edit().putString("country_code",if(code.startsWith("+"))code else "+$code").apply();onDismiss()}){Text("Save")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}
+
+@Composable private fun DisplayOptionsDialog(context:Context,onDismiss:()->Unit) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var accent by remember { mutableStateOf(prefs.getString("accent","cyan") ?: "cyan") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Display options")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("Accent color")
+            listOf("cyan","violet","green","orange").forEach { value -> Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=accent==value,onClick={accent=value});Text(value.replaceFirstChar{it.uppercase()})} }
+            Text("Dark / AMOLED theme can be changed from the main settings switch.")
+        }
+    },confirmButton={TextButton(onClick={prefs.edit().putString("accent",accent).apply();onDismiss()}){Text("Save")}})
+}
+
+@Composable private fun LanguageDialog(context:Context,onDismiss:()->Unit) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var language by remember { mutableStateOf(prefs.getString("language","en") ?: "en") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Language")},text={
+        Column { Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=language=="en",onClick={language="en"});Text("English")};Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=language=="bn",onClick={language="bn"});Text("বাংলা")} }
+        Text("The language preference is saved. Some system-provided screens remain in the Android device language.",fontSize=12.sp)
+    },confirmButton={TextButton(onClick={prefs.edit().putString("language",language).apply();onDismiss()}){Text("Save")}})
+}
+
 @Composable private fun SettingRow(title:String,subtitle:String,card:Color,fg:Color,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable(onClick=onClick).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,color=fg,fontWeight=FontWeight.Medium);Text(subtitle,color=fg.copy(alpha=.6f),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg)}}

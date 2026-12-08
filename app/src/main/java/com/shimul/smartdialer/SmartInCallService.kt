@@ -8,11 +8,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Android Telecom entry point. Full call control is available when this app is selected as the default dialer. */
+/** Android Telecom entry point for the selected default dialer. */
 class SmartInCallService : InCallService() {
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
             SmartCallState.state = state
+            if (state == Call.STATE_ACTIVE) {
+                runCatching { CallRecordingService.start(this@SmartInCallService, "SIM_Call") }
+            } else if (state == Call.STATE_DISCONNECTED) {
+                runCatching { CallRecordingService.stop(this@SmartInCallService) }
+            }
         }
     }
     override fun onCallAdded(call: Call) {
@@ -20,6 +25,9 @@ class SmartInCallService : InCallService() {
         SmartCallState.currentCall = call
         SmartCallState.state = call.state
         call.registerCallback(callback)
+        if (call.state == Call.STATE_ACTIVE) {
+            runCatching { CallRecordingService.start(this, "SIM_Call") }
+        }
     }
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(callback)
@@ -27,6 +35,7 @@ class SmartInCallService : InCallService() {
             SmartCallState.currentCall = null
             SmartCallState.state = Call.STATE_DISCONNECTED
         }
+        runCatching { CallRecordingService.stop(this) }
         super.onCallRemoved(call)
     }
 }

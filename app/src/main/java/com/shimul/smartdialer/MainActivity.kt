@@ -44,8 +44,8 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE)
-        if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.READ_MEDIA_AUDIO)
+        val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) { requested.add(Manifest.permission.READ_MEDIA_AUDIO); requested.add(Manifest.permission.POST_NOTIFICATIONS) }
         else requested.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         permissionLauncher.launch(requested.toTypedArray())
         setContent { SmartDialerApp(onDefaultDialer = { requestDefaultDialer() }, onPermissions = { permissionLauncher.launch(requested.toTypedArray()) }) }
@@ -238,7 +238,10 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     Text("Settings",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(vertical=16.dp))
     Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
     SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,onDefault)
-    SettingRow("Permissions","Review contacts, call log and phone permissions",card,fg,onPermissions)
+    SettingRow("Permissions","Review contacts, call log, microphone and notification permissions",card,fg,onPermissions)
+    val context = LocalContext.current
+    SettingRow("Enable VoIP auto recording","Allow Smart Dialer Pro in Android Accessibility settings",card,fg,{ runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
+    SettingRow("Recording status","SIM calls use automatic recording when active. VoIP capture depends on supported audio routing.",card,fg,{})
     SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{runCatching { if(Shizuku.pingBinder() && Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }})
     SettingRow("Language","English interface",card,fg,{})
     SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{})

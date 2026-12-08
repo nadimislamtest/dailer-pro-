@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page(val title: String) { Favorites("Favorites"), Recents("Recents"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
+private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
 private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
 private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
@@ -73,11 +74,13 @@ private data class AudioItem(val name: String, val uri: Uri, val date: Long, val
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
-    var page by remember { mutableStateOf(Page.Recents) }
+    var page by remember { mutableStateOf(Page.Home) }
     var number by remember { mutableStateOf("") }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
     var showDialer by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf("All") }
+    var showCallingCard by remember { mutableStateOf(true) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     val requestCall: (String) -> Unit = { if (it.isNotBlank()) pendingCall = it }
@@ -85,27 +88,49 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val card = if (dark) Color(0xFF141E30) else Color.White
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=Color(0xFF66D9FF), background=bg, surface=card) else lightColorScheme(primary=Color(0xFF087EBA))) {
-        Scaffold(containerColor=bg, topBar={ TopAppBar(title={ Column { Text("Smart Dialer Pro", fontWeight=FontWeight.Bold); Text("Phone • Contacts • Call manager", fontSize=11.sp, color=fg.copy(alpha=.65f)) } }, colors=TopAppBarDefaults.topAppBarColors(containerColor=bg, titleContentColor=fg), actions={ IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Settings, "Settings", tint=fg) } }) },
-            bottomBar={ NavigationBar(containerColor=card) {
-                listOf(Page.Favorites,Page.Recents,Page.Contacts,Page.Recordings).forEach { p ->
-                    NavigationBarItem(selected=page==p,onClick={page=p;refresh++},icon={ Icon(when(p){Page.Favorites->Icons.Default.Star;Page.Recents->Icons.Default.History;Page.Contacts->Icons.Default.Contacts;else->Icons.Default.Mic},p.title) },label={Text(p.title)})
+        Scaffold(containerColor=bg, topBar={
+            Column(Modifier.fillMaxWidth().background(bg).padding(horizontal=14.dp, vertical=8.dp)) {
+                Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
+                    Text("Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { openGoogleContacts(ctx) })
+                    IconButton(onClick={openGoogleContacts(ctx)}) { Icon(Icons.Default.Mic,"Voice search / contacts",tint=fg) }
                 }
-            }},
-            floatingActionButton={ FloatingActionButton(onClick={page=Page.Recents;showDialer=!showDialer},containerColor=Color(0xFF39BFEA),contentColor=Color(0xFF06111B)){Icon(if(showDialer) Icons.Default.Close else Icons.Default.Dialpad,if(showDialer) "Hide dial pad" else "Show dial pad")} }
-        ) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)) {
-                ActiveCallPanel(fg,card)
-                when(page) {
-                    Page.Favorites -> ContactList(card,fg,true,refresh,{refresh++},requestCall)
-                    Page.Recents -> {
-                        Text("Recent calls",color=fg,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-                        RecentCalls(card,fg,refresh,{ number=it;showDialer=true },requestCall)
-                        if(showDialer) {
-                            HorizontalDivider(color=fg.copy(alpha=.12f),modifier=Modifier.padding(vertical=8.dp))
-                            DialerPanel(number,{number=it},card,fg,requestCall)
+                if(page==Page.Home) Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf("All","Missed","Contacts","Non-spam").forEach { filter ->
+                        val active=selectedFilter==filter
+                        Surface(onClick={selectedFilter=filter;if(filter=="Contacts") openGoogleContacts(ctx)},shape=RoundedCornerShape(14.dp),color=if(active) Color(0xFF3C465B) else card,border=if(active) null else androidx.compose.foundation.BorderStroke(1.dp,fg.copy(alpha=.18f))) {
+                            Text(filter,color=fg,modifier=Modifier.padding(horizontal=18.dp,vertical=10.dp),fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal)
                         }
                     }
-                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
+                }
+            }
+        },
+            bottomBar={ NavigationBar(containerColor=card) {
+                NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text("Home")})
+                NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text("Keypad")})
+            }}
+        ) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
+                ActiveCallPanel(fg,card)
+                when(page) {
+                    Page.Home -> {
+                        if(showCallingCard) Column(Modifier.fillMaxWidth().padding(top=14.dp,bottom=14.dp).background(card,RoundedCornerShape(24.dp)).padding(18.dp)) {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Icon(Icons.Default.Badge,null,tint=Color(0xFFB9C5F2),modifier=Modifier.size(48.dp))
+                                Column(Modifier.weight(1f).padding(start=14.dp)) { Text("Create your calling card",color=fg,fontSize=19.sp,fontWeight=FontWeight.SemiBold); Text("Customize how you appear when making or receiving calls",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(top=5.dp)) }
+                                IconButton(onClick={showCallingCard=false}){Icon(Icons.Default.Close,"Dismiss",tint=fg.copy(alpha=.65f))}
+                            }
+                            Button(onClick={Toast.makeText(ctx,"Calling card setup depends on your phone app",Toast.LENGTH_LONG).show()},modifier=Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB9C5F2),contentColor=Color(0xFF172033))){Text("Get started")}
+                        }
+                        Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text("Favorites",color=fg,fontSize=18.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                            TextButton(onClick={openGoogleContacts(ctx)}){Text("View contacts")}
+                        }
+                        FavoriteStrip(card,fg,refresh,requestCall)
+                        Text("Today",color=Color(0xFFB9C5F2),fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
+                        RecentCalls(card,fg,refresh,{ number=it;page=Page.Keypad },requestCall)
+                    }
+                    Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions)
                 }
@@ -175,6 +200,28 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         Button(onClick={ if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show() },shape=RoundedCornerShape(22.dp)) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call") }
         Spacer(Modifier.width(12.dp))
         OutlinedButton(onClick={onNumber("")}) { Icon(Icons.Default.Clear,null); Text("Clear") }
+    }
+}
+
+private fun openGoogleContacts(context: Context) {
+    val launch = runCatching { context.packageManager.getLaunchIntentForPackage("com.google.android.contacts") }.getOrNull()
+    if (launch != null) runCatching { context.startActivity(launch) }.onFailure { Toast.makeText(context,"Google Contacts could not be opened",Toast.LENGTH_SHORT).show() }
+    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)) }.onFailure { Toast.makeText(context,"Install or enable Google Contacts to open contacts directly",Toast.LENGTH_LONG).show() }
+}
+
+@Composable private fun FavoriteStrip(card:Color,fg:Color,refresh:Int,onCall:(String)->Unit) {
+    val ctx=LocalContext.current
+    val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
+    val favorites= remember(refresh,allowed) { if(allowed) loadContacts(ctx).filter{it.starred}.distinctBy{it.id}.take(12) else emptyList() }
+    if(favorites.isEmpty()) Text("No favorites yet • Add favorites in Google Contacts",color=fg.copy(alpha=.62f),fontSize=13.sp,modifier=Modifier.padding(vertical=12.dp).clickable{openGoogleContacts(ctx)})
+    else LazyRow(horizontalArrangement=Arrangement.spacedBy(18.dp),contentPadding=PaddingValues(vertical=6.dp)) {
+        items(favorites) { contact ->
+            Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(74.dp).clickable{onCall(contact.phone)}) {
+                Box(Modifier.size(66.dp).background(Color(0xFF303846),CircleShape),contentAlignment=Alignment.Center){Text(contact.name.take(1).uppercase(),color=fg,fontSize=25.sp,fontWeight=FontWeight.Medium)}
+                Text(contact.name,color=fg,fontSize=12.sp,maxLines=1)
+            }
+        }
+        item { Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(74.dp).clickable{openGoogleContacts(ctx)}) { Box(Modifier.size(66.dp).background(card,CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.PersonAdd,null,tint=fg)};Text("Add",color=fg,fontSize=12.sp) } }
     }
 }
 

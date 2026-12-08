@@ -186,7 +186,8 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical=8.dp)) { Text(if(favoritesOnly) "Favorites" else "Google Contacts",fontSize=22.sp,fontWeight=FontWeight.Bold,color=fg); Text("Synced contacts from your Google account appear here",fontSize=10.sp,color=fg.copy(alpha=.6f)) }
-            IconButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE))}}){Icon(Icons.Default.PersonAdd,"Add contact",tint=fg)}
+            IconButton(onClick={runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))}.onFailure{Toast.makeText(ctx,"Open Android Settings > Accounts > Google > Contacts sync",Toast.LENGTH_LONG).show()}}){Icon(Icons.Default.Sync,"Google sync",tint=fg)}
+            IconButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE))}.onFailure{Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Default.PersonAdd,"Add contact",tint=fg)}
         }
         OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
         if(!allowed) Button(onClick={onRefresh}){Text("Grant contacts permission")}
@@ -196,7 +197,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     Box(Modifier.size(42.dp).background(Color(0xFF174A67),CircleShape),contentAlignment=Alignment.Center){Text(c.name.take(1).uppercase(),color=Color.White)}
                     Column(Modifier.padding(start=12.dp).weight(1f)){Text(c.name,color=fg,fontWeight=FontWeight.SemiBold);Text(c.phone,color=fg.copy(alpha=.65f),fontSize=12.sp)}
                     if(c.starred) Icon(Icons.Default.Star,null,tint=Color(0xFFFFC857))
-                    IconButton(onClick={ctx.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(c.phone))))}){Icon(Icons.Default.Call,"Call",tint=Color(0xFF55C8EF))}
+                    IconButton(onClick={onCall(c.phone)}){Icon(Icons.Default.Call,"Call",tint=Color(0xFF55C8EF))}
                 }
             }
         }

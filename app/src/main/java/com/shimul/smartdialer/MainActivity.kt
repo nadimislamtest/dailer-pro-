@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page(val title: String) { Favorites("Favorites"), Recents("Recents"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
-private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
+private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)\nprivate data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -197,34 +197,49 @@ private fun loadCalls(ctx:Context):List<CallItem> {
 
 @Composable private fun RecordingLibrary(card:Color,fg:Color,onPermissions:()->Unit) {
     val ctx=LocalContext.current
-    val allowed=Build.VERSION.SDK_INT<33 || ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_MEDIA_AUDIO)==PackageManager.PERMISSION_GRANTED
+    val allowed=if(Build.VERSION.SDK_INT>=33) ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_MEDIA_AUDIO)==PackageManager.PERMISSION_GRANTED else ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED
+    val audio= remember(allowed) { if(allowed) loadAudioFiles(ctx) else emptyList() }
     Column(Modifier.fillMaxWidth().padding(top=14.dp)) {
         Text("Recording library",fontSize=23.sp,fontWeight=FontWeight.Bold,color=fg)
-        Text("Audio files available on this device can be opened here. Call recording is not activated unless Android and the phone firmware expose a supported capture path.",color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=8.dp))
-        Button(onClick={onPermissions()},modifier=Modifier.padding(top=10.dp)){Text("Check audio access")}
-        Text("Supported call-recording status",fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(top=16.dp))
+        Text("Browse audio files stored on this device. Files are not labelled as call recordings unless their source confirms that.",color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=8.dp))
+        if(!allowed) Button(onClick={onPermissions()},modifier=Modifier.padding(top=10.dp)){Text("Grant audio access")}
+        else if(audio.isEmpty()) Text("No audio files found on this device.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(top=12.dp))
+        else LazyColumn(modifier=Modifier.heightIn(max=250.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+            items(audio) { item ->
+                Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(14.dp)).clickable { runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,"audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))} }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Default.AudioFile,null,tint=Color(0xFF55C8EF))
+                    Column(Modifier.weight(1f).padding(start=10.dp)){Text(item.name,color=fg,fontWeight=FontWeight.Medium);Text(DateFormat.getDateInstance().format(Date(item.date*1000)),color=fg.copy(alpha=.65f),fontSize=11.sp)}
+                    Icon(Icons.Default.PlayArrow,null,tint=fg)
+                }
+            }
+        }
+        Text("Call audio capture compatibility",fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(top=16.dp))
         listOf("SIM / cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach { label ->
             Row(Modifier.fillMaxWidth().padding(top=7.dp).background(card,RoundedCornerShape(14.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium);Text("Requires device-specific verification",color=fg.copy(alpha=.65f),fontSize=11.sp)}
                 Icon(Icons.Default.Info,null,tint=Color(0xFF55C8EF))
             }
         }
-        Text("Important: Shizuku provides elevated service access for supported operations, but does not override Android's protected call-audio routing. This build does not silently record calls.",fontSize=12.sp,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=12.dp))
+        Text("Shizuku does not override Android's protected call-audio routing. This version does not silently record calls; unsupported audio paths are clearly identified instead of generating empty recordings.",fontSize=12.sp,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=12.dp))
     }
+}
+private fun loadAudioFiles(ctx:Context):List<AudioItem> {
+    val out=mutableListOf<AudioItem>()
+    runCatching { ctx.contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,arrayOf(android.provider.MediaStore.Audio.Media._ID,android.provider.MediaStore.Audio.Media.DISPLAY_NAME,android.provider.MediaStore.Audio.Media.DATE_ADDED,android.provider.MediaStore.Audio.Media.DURATION),null,null,android.provider.MediaStore.Audio.Media.DATE_ADDED+" DESC")?.use { cur ->
+        val id=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID);val name=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DISPLAY_NAME);val date=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATE_ADDED);val duration=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DURATION)
+        while(cur.moveToNext() && out.size<300) { val fileId=cur.getLong(id);out.add(AudioItem(cur.getString(name)?: "Audio file",Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,fileId.toString()),cur.getLong(date),cur.getLong(duration))) }
+    } }
+    return out
 }
 
 @Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit) {
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
-    var language by remember { mutableStateOf("English") }
     Text("Settings",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(vertical=16.dp))
     Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
     SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,onDefault)
     SettingRow("Permissions","Review contacts, call log and phone permissions",card,fg,onPermissions)
-    SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — open Shizuku and start its service",card,fg,{})
-    Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)){Text("Language",color=fg);Text("Interface language preference",color=fg.copy(alpha=.6f),fontSize=12.sp)}
-        TextButton(onClick={language=if(language=="English") "বাংলা" else "English"}){Text(language)}
-    }
+    SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{runCatching { if(Shizuku.pingBinder() && Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }})
+    SettingRow("Language","English interface",card,fg,{})
     SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{})
     SettingRow("About Smart Dialer Pro","Version 1.1 • Built for Android",card,fg,{})
 }

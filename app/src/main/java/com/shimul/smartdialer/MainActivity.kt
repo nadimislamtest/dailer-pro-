@@ -84,6 +84,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
     var featureRefresh by remember { mutableIntStateOf(0) }
+    val ctx = LocalContext.current
     val isBangla = remember(featureRefresh) { ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("language","en")=="bn" }
     val accentColor = remember(featureRefresh) { when(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("accent","cyan")) { "violet" -> Color(0xFFB69CFF); "green" -> Color(0xFF59D6A0); "orange" -> Color(0xFFFFB36B); else -> Color(0xFF66D9FF) } }
     var showDialer by remember { mutableStateOf(false) }

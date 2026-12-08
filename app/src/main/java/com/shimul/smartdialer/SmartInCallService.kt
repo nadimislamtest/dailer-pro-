@@ -10,25 +10,34 @@ import androidx.compose.runtime.setValue
 
 /** Android Telecom entry point for the selected default dialer. */
 class SmartInCallService : InCallService() {
+    private fun recordingEnabled(): Boolean =
+        getSharedPreferences("recording_preferences", MODE_PRIVATE).getBoolean("auto_recording_enabled", false)
+
+    private fun startCallRecording(call: Call) {
+        if (!recordingEnabled()) return
+        val label = call.details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "SIM_Call"
+        runCatching { CallRecordingService.start(this, label) }
+    }
+
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
             SmartCallState.state = state
             if (state == Call.STATE_ACTIVE) {
-                runCatching { CallRecordingService.start(this@SmartInCallService, "SIM_Call") }
+                startCallRecording(call)
             } else if (state == Call.STATE_DISCONNECTED) {
                 runCatching { CallRecordingService.stop(this@SmartInCallService) }
             }
         }
     }
+
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         SmartCallState.currentCall = call
         SmartCallState.state = call.state
         call.registerCallback(callback)
-        if (call.state == Call.STATE_ACTIVE) {
-            runCatching { CallRecordingService.start(this, "SIM_Call") }
-        }
+        if (call.state == Call.STATE_ACTIVE) startCallRecording(call)
     }
+
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(callback)
         if (SmartCallState.currentCall == call) {
@@ -39,6 +48,7 @@ class SmartInCallService : InCallService() {
         super.onCallRemoved(call)
     }
 }
+
 object SmartCallState {
     var currentCall by mutableStateOf<Call?>(null)
     var state by mutableIntStateOf(Call.STATE_DISCONNECTED)

@@ -63,7 +63,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page(val title: String) { Favorites("Favorites"), Recents("Recents"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
-private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)\nprivate data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
+private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
+private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

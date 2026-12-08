@@ -143,7 +143,8 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,{ number=it;page=Page.Keypad },requestCall)
                     }
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
-                    Page.Recordings -> RecordingLibrary(card,fg,onPermissions)                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings})
+                    Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
+                    Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings})
                 }
             }
         }
@@ -335,7 +336,8 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     }
 }
 private fun loadCalls(ctx:Context):List<CallItem> {
-    val out=mutableListOf<CallItem>()    runCatching { ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use { c ->
+    val out=mutableListOf<CallItem>()
+    runCatching { ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use { c ->
         val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
         while(c.moveToNext() && out.size<100) out.add(CallItem(c.getString(n)?:c.getString(p)?:"Unknown",c.getString(p)?:"",c.getInt(t),c.getLong(d),c.getLong(du)))
     } }

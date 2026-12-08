@@ -338,7 +338,7 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
         SettingRow("Display options","Contact and call display preferences",card,fg,{Toast.makeText(context,"Display options are managed below in Smart Dialer preferences",Toast.LENGTH_SHORT).show()})
         SettingRow("Incoming call gesture","Incoming call handling options",card,fg,{Toast.makeText(context,"Incoming call gestures depend on the system phone app",Toast.LENGTH_LONG).show()})
         SettingRow("Sounds and vibration","Ringtone, keypad tones and vibration",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))}})
-        SettingRow("Voicemail","Voicemail settings from your carrier",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_CALL_SETTINGS))}.onFailure{Toast.makeText(context,"Voicemail settings unavailable",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Voicemail","Voicemail settings from your carrier",card,fg,{runCatching{context.startActivity(Intent("android.settings.VOICEMAIL_SETTINGS"))}.onFailure{Toast.makeText(context,"Voicemail settings unavailable",Toast.LENGTH_SHORT).show()}})
         SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
         Text("Smart Dialer Pro",color=Color(0xFFB9C5F2),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}

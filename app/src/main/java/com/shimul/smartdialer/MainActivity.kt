@@ -275,12 +275,12 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
 }
 
 @Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit) {
+    val context = LocalContext.current
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
     Text("Settings",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(vertical=16.dp))
     Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
     SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
     SettingRow("Permissions","Review contacts, call log, microphone and notification permissions",card,fg,onPermissions)
-    val context = LocalContext.current
     SettingRow("Enable VoIP auto recording","Allow Smart Dialer Pro in Android Accessibility settings",card,fg,{ runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
     var showRecordingInfo by remember { mutableStateOf(false) }
     SettingRow("Recording status","Tap to view recording engine status and setup",card,fg,{showRecordingInfo=true})

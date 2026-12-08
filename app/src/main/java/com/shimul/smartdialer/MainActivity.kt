@@ -91,17 +91,26 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=Color(0xFF66D9FF), background=bg, surface=card) else lightColorScheme(primary=Color(0xFF087EBA))) {
         Scaffold(containerColor=bg, topBar={
-            Column(Modifier.fillMaxWidth().background(bg).padding(horizontal=14.dp, vertical=8.dp)) {
+            Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
                     Text("Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { openGoogleContacts(ctx) })
                     IconButton(onClick={openGoogleContacts(ctx)}) { Icon(Icons.Default.Mic,"Voice search / contacts",tint=fg) }
                 }
-                if(page==Page.Home) Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    listOf("All","Missed","Contacts","Non-spam").forEach { filter ->
+                if(page==Page.Home) LazyRow(
+                    modifier=Modifier.fillMaxWidth().padding(top=12.dp),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    contentPadding=PaddingValues(end=4.dp)
+                ) {
+                    items(listOf("All","Missed","Contacts","Non-spam")) { filter ->
                         val active=selectedFilter==filter
-                        Surface(onClick={selectedFilter=filter;if(filter=="Contacts") openGoogleContacts(ctx)},shape=RoundedCornerShape(14.dp),color=if(active) Color(0xFF3C465B) else card,border=if(active) null else androidx.compose.foundation.BorderStroke(1.dp,fg.copy(alpha=.18f))) {
-                            Text(filter,color=fg,modifier=Modifier.padding(horizontal=18.dp,vertical=10.dp),fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal)
+                        Surface(
+                            onClick={selectedFilter=filter;if(filter=="Contacts") openGoogleContacts(ctx)},
+                            shape=RoundedCornerShape(14.dp),
+                            color=if(active) Color(0xFF3C465B) else card,
+                            border=if(active) null else androidx.compose.foundation.BorderStroke(1.dp,fg.copy(alpha=.18f))
+                        ) {
+                            Text(filter,color=fg,maxLines=1,softWrap=false,modifier=Modifier.padding(horizontal=18.dp,vertical=10.dp),fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal)
                         }
                     }
                 }

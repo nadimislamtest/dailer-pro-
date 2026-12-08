@@ -3,7 +3,7 @@ package com.shimul.smartdialer
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 
-/** Optional user-enabled monitor for supported VoIP call screens, not ordinary chat screens. */
+/** Optional user-enabled monitor for supported VoIP call screens. */
 class CallMonitorAccessibilityService : AccessibilityService() {
     private val supportedApps = setOf(
         "com.whatsapp", "com.facebook.orca", "com.facebook.mlite",
@@ -11,9 +11,17 @@ class CallMonitorAccessibilityService : AccessibilityService() {
     )
     private var recordingPackage: String? = null
 
+    private fun recordingEnabled(): Boolean =
+        getSharedPreferences("recording_preferences", MODE_PRIVATE).getBoolean("auto_recording_enabled", false)
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()
+        if (!recordingEnabled()) {
+            if (recordingPackage != null) runCatching { CallRecordingService.stop(this) }
+            recordingPackage = null
+            return
+        }
         if (pkg in supportedApps && looksLikeCallUi(event)) {
             if (recordingPackage != pkg) {
                 recordingPackage = pkg

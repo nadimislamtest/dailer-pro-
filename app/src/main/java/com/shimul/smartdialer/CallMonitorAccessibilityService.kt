@@ -3,7 +3,7 @@ package com.shimul.smartdialer
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 
-/** Optional user-enabled foreground-app monitor for supported VoIP clients. */
+/** Optional user-enabled monitor for supported VoIP call screens, not ordinary chat screens. */
 class CallMonitorAccessibilityService : AccessibilityService() {
     private val supportedApps = setOf(
         "com.whatsapp", "com.facebook.orca", "com.facebook.mlite",
@@ -12,20 +12,32 @@ class CallMonitorAccessibilityService : AccessibilityService() {
     private var recordingPackage: String? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType !in setOf(
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_WINDOWS_CHANGED
-            )) return
+        if (event == null) return
         val pkg = event.packageName?.toString()
-        if (pkg in supportedApps) {
+        if (pkg in supportedApps && looksLikeCallUi(event)) {
             if (recordingPackage != pkg) {
                 recordingPackage = pkg
                 runCatching { CallRecordingService.start(this, "VoIP_${pkg!!.substringAfterLast('.')}") }
             }
-        } else if (recordingPackage != null && pkg != packageName) {
+        } else if (recordingPackage != null && pkg != recordingPackage) {
             recordingPackage = null
             runCatching { CallRecordingService.stop(this) }
         }
+    }
+
+    private fun looksLikeCallUi(event: AccessibilityEvent): Boolean {
+        val clues = buildString {
+            append(event.text.joinToString(" "))
+            append(' ')
+            append(event.contentDescription ?: "")
+            append(' ')
+            append(event.className ?: "")
+        }.lowercase()
+        return listOf(
+            "end call", "hang up", "mute", "speaker", "calling", "ringing",
+            "incoming call", "video call", "voice call", "call in progress",
+            "disconnect", "answer call", "decline"
+        ).any { clues.contains(it) }
     }
 
     override fun onInterrupt() {

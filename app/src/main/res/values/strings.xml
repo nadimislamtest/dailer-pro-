@@ -1,1 +1,4 @@
-<resources><string name="app_name">Smart Dialer Pro</string></resources>
+<resources>
+    <string name="app_name">Smart Dialer Pro</string>
+    <string name="call_monitor_description">Detects supported calling apps while they are open to start a visible recording session. Audio capture depends on device support.</string>
+</resources>

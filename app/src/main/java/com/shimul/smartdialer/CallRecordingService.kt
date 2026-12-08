@@ -7,6 +7,10 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaRecorder
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.IBinder
 import android.provider.MediaStore
@@ -21,6 +25,7 @@ class CallRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var active = false
+    private var startedAtMillis = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -40,7 +45,7 @@ class CallRecordingService : Service() {
     private fun startRecording(label: String) {
         startForeground(NOTIFICATION_ID, notification("Preparing audio capture…"))
         val folder = File(getExternalFilesDir(null), "Recordings").apply { mkdirs() }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
         val file = File(folder, "${safeLabel}_$stamp.m4a")
         val sources = listOf(
@@ -62,7 +67,9 @@ class CallRecordingService : Service() {
                 candidate.start()
                 recorder = candidate
                 outputFile = file
+                startedAtMillis = System.currentTimeMillis()
                 active = true
+                playRecordingTone()
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ID, notification("Recording active • source ${sourceName(source)}")
                 )
@@ -87,7 +94,7 @@ class CallRecordingService : Service() {
             runCatching { recorder?.release() }
             recorder = null
             active = false
-            outputFile?.takeIf { it.exists() && it.length() > 1024L }?.let { publishRecording(it) }
+            outputFile?.takeIf { it.exists() && it.length() > 1024L }?.let { publishRecording(it, (System.currentTimeMillis() - startedAtMillis).coerceAtLeast(0L)) }
             outputFile?.let { if (it.exists() && it.length() <= 1024L) it.delete() }
             outputFile = null
         }
@@ -95,11 +102,12 @@ class CallRecordingService : Service() {
         stopSelf()
     }
 
-    private fun publishRecording(file: File) {
+    private fun publishRecording(file: File, durationMs: Long) {
         if (Build.VERSION.SDK_INT >= 29) runCatching {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
                 put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(MediaStore.Audio.Media.DURATION, durationMs)
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Smart Dialer Pro")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
@@ -109,6 +117,14 @@ class CallRecordingService : Service() {
             values.put(MediaStore.Audio.Media.IS_PENDING, 0)
             contentResolver.update(uri, values, null, null)
             file.delete()
+        }
+    }
+
+    private fun playRecordingTone() {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
+            Handler(Looper.getMainLooper()).postDelayed({ runCatching { tone.release() } }, 650L)
         }
     }
 

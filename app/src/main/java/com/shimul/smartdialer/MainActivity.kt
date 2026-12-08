@@ -12,6 +12,9 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.VideoProfile
+import android.telecom.TelecomManager
+import android.telecom.PhoneAccountHandle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,6 +76,10 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var number by remember { mutableStateOf("") }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
+    var showDialer by remember { mutableStateOf(false) }
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val requestCall: (String) -> Unit = { if (it.isNotBlank()) pendingCall = it }
     val bg = if (dark) Color(0xFF080D18) else Color(0xFFF4F7FC)
     val card = if (dark) Color(0xFF141E30) else Color.White
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
@@ -83,7 +90,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     NavigationBarItem(selected=page==p,onClick={page=p;refresh++},icon={ Icon(when(p){Page.Favorites->Icons.Default.Star;Page.Recents->Icons.Default.History;Page.Contacts->Icons.Default.Contacts;else->Icons.Default.Mic},p.title) },label={Text(p.title)})
                 }
             }},
-            floatingActionButton={ FloatingActionButton(onClick={page=Page.Recents},containerColor=Color(0xFF39BFEA),contentColor=Color(0xFF06111B)){Icon(Icons.Default.Dialpad,"Dial pad")} }
+            floatingActionButton={ FloatingActionButton(onClick={page=Page.Recents;showDialer=!showDialer},containerColor=Color(0xFF39BFEA),contentColor=Color(0xFF06111B)){Icon(if(showDialer) Icons.Default.Close else Icons.Default.Dialpad,if(showDialer) "Hide dial pad" else "Show dial pad")} }
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)) {
                 ActiveCallPanel(fg,card)
@@ -91,9 +98,11 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     Page.Favorites -> ContactList(card,fg,true,refresh,{refresh++})
                     Page.Recents -> {
                         Text("Recent calls",color=fg,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-                        RecentCalls(card,fg,refresh,{ number=it })
-                        HorizontalDivider(color=fg.copy(alpha=.12f),modifier=Modifier.padding(vertical=8.dp))
-                        DialerPanel(number,{number=it},card,fg)
+                        RecentCalls(card,fg,refresh,{ number=it;showDialer=true },requestCall)
+                        if(showDialer) {
+                            HorizontalDivider(color=fg.copy(alpha=.12f),modifier=Modifier.padding(vertical=8.dp))
+                            DialerPanel(number,{number=it},card,fg,requestCall)
+                        }
                     }
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
@@ -101,6 +110,36 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 }
             }
         }
+        pendingCall?.let { numberToCall ->
+            SimSelectionDialog(numberToCall, onDismiss={pendingCall=null}, onSelected={ handle ->
+                pendingCall=null
+                val permitted=ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED
+                val intent=Intent(if(permitted) Intent.ACTION_CALL else Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(numberToCall)))
+                if(handle!=null) intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,handle)
+                runCatching { ctx.startActivity(intent) }.onFailure { Toast.makeText(ctx,"Unable to start call",Toast.LENGTH_LONG).show() }
+                if(!permitted) Toast.makeText(ctx,"Call permission missing — opened dialer instead",Toast.LENGTH_SHORT).show()
+            })
+        }
+    }
+}
+
+@Composable private fun SimSelectionDialog(number:String,onDismiss:()->Unit,onSelected:(PhoneAccountHandle?)->Unit) {
+    val context=LocalContext.current
+    val telecom=context.getSystemService(TelecomManager::class.java)
+    val accounts=remember { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
+    if(accounts.size>1) {
+        AlertDialog(onDismissRequest=onDismiss,title={Text("Choose SIM")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                accounts.forEachIndexed { index,handle ->
+                    val label=runCatching { telecom.getPhoneAccount(handle)?.label?.toString() }.getOrNull()?.takeIf{it.isNotBlank()} ?: "SIM " + (index+1)
+                    OutlinedButton(onClick={onSelected(handle)},modifier=Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.SimCard,null); Spacer(Modifier.width(8.dp)); Text(label)
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+    } else {
+        LaunchedEffect(number) { onSelected(accounts.firstOrNull()) }
     }
 }
 
@@ -123,16 +162,15 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
-@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color) {
-    val ctx= LocalContext.current
+@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
     Text("Dial a number", color=fg, fontSize=20.sp, fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=6.dp,bottom=8.dp))
-    OutlinedTextField(value=number,onValueChange=onNumber,modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Phone number")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),trailingIcon={IconButton(onClick={ if(number.isNotEmpty()) onNumber(number.dropLast(1)) }){Icon(Icons.Default.Backspace,"Delete")}})
+    OutlinedTextField(value=number,onValueChange=onNumber,modifier=Modifier.fillMaxWidth(),singleLine=true,readOnly=true,label={Text("Phone number")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),trailingIcon={IconButton(onClick={ if(number.isNotEmpty()) onNumber(number.dropLast(1)) }){Icon(Icons.Default.Backspace,"Delete")}})
     val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
     for (row in keys.chunked(3)) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
         row.forEach { key -> Box(Modifier.padding(3.dp).size(58.dp).background(card,CircleShape).clickable { onNumber(number+key) },contentAlignment=Alignment.Center){Text(key,color=fg,fontSize=23.sp,fontWeight=FontWeight.Medium)} }
     }
     Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.Center) {
-        Button(onClick={ if(number.isNotBlank()) { val intent=Intent(Intent.ACTION_CALL,Uri.parse("tel:"+Uri.encode(number))); if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED) runCatching{ctx.startActivity(intent)} else ctx.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(number)))) } },shape=RoundedCornerShape(22.dp)) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call") }
+        Button(onClick={ if(number.isNotBlank()) onCall(number) else Toast.makeText(LocalContext.current,"Enter a phone number first",Toast.LENGTH_SHORT).show() },shape=RoundedCornerShape(22.dp)) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call") }
         Spacer(Modifier.width(12.dp))
         OutlinedButton(onClick={onNumber("")}) { Icon(Icons.Default.Clear,null); Text("Clear") }
     }
@@ -171,7 +209,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     return out.distinctBy{it.phone}
 }
 
-@Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,onCall:(String)->Unit) {
+@Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,onNumber:(String)->Unit,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
     val calls= remember(refresh,allowed) { if(allowed) loadCalls(ctx) else emptyList() }
@@ -179,7 +217,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     else if(calls.isEmpty()) Text("No recent calls found.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=12.dp))
     else LazyColumn(modifier=Modifier.heightIn(max=190.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         items(calls) { c ->
-            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onCall(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onNumber(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Icon(when(c.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF))
                 Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date)),fontSize=11.sp,color=fg.copy(alpha=.65f))}
                 IconButton(onClick={onCall(c.number)}){Icon(Icons.Default.Call,"Call back",tint=Color(0xFF55C8EF))}
@@ -237,14 +275,16 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
     Text("Settings",fontSize=24.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier.padding(vertical=16.dp))
     Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Dark / AMOLED theme",color=fg);Text("High contrast dark interface",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
-    SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,onDefault)
+    SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
     SettingRow("Permissions","Review contacts, call log, microphone and notification permissions",card,fg,onPermissions)
     val context = LocalContext.current
     SettingRow("Enable VoIP auto recording","Allow Smart Dialer Pro in Android Accessibility settings",card,fg,{ runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
-    SettingRow("Recording status","SIM calls use automatic recording when active. VoIP capture depends on supported audio routing.",card,fg,{})
+    var showRecordingInfo by remember { mutableStateOf(false) }
+    SettingRow("Recording status","Tap to view recording engine status and setup",card,fg,{showRecordingInfo=true})
+    if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM calls: automatic recording is attempted when the call becomes active. VoIP: enable the Accessibility monitor. Whether both sides are captured depends on the Honor 400 audio route. Check the Recording Library after a test call.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
     SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{runCatching { if(Shizuku.pingBinder() && Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }})
-    SettingRow("Language","English interface",card,fg,{})
-    SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{})
-    SettingRow("About Smart Dialer Pro","Version 1.1 • Built for Android",card,fg,{})
+    SettingRow("Language","English interface",card,fg,{Toast.makeText(context,"Bangla language support is not available in this build yet",Toast.LENGTH_SHORT).show()})
+    SettingRow("Recording & privacy","Device compatibility and consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
+    SettingRow("About Smart Dialer Pro","Version 1.2.1 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.2.1",Toast.LENGTH_SHORT).show()})
 }
 @Composable private fun SettingRow(title:String,subtitle:String,card:Color,fg:Color,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable(onClick=onClick).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,color=fg,fontWeight=FontWeight.Medium);Text(subtitle,color=fg.copy(alpha=.6f),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg)}}

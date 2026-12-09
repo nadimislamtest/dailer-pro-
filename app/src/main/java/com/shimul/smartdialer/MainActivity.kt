@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { SmartDialerApp(onDefaultDialer={requestDefaultDialer()},onPermissions={requestMissingPermissions()}) }
-        window.decorView.post { requestDefaultDialer() }
+        window.decorView.post { if (!isDefaultDialer()) requestDefaultDialer() else requestMissingPermissions() }
     }
     private fun openDefaultAppsSettings() {
         val intent = Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
@@ -284,11 +284,19 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 val permitted=ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED
                 if(permitted) {
                     val extras=Bundle().apply { if(handle!=null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,handle) }
-                    runCatching { ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel",numberToCall,null),extras) }
-                        .onFailure { Toast.makeText(ctx,"Unable to place call. Check the default Phone app and permissions.",Toast.LENGTH_LONG).show() }
+                    val isDialerRoleHeld = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
+                    } else {
+                        ctx.getSystemService(TelecomManager::class.java).defaultDialerPackage == ctx.packageName
+                    }
+                    if (!isDialerRoleHeld) {
+                        Toast.makeText(ctx,"First select Smart Dialer Pro as your Default Phone app in Settings.",Toast.LENGTH_LONG).show()
+                    } else {
+                        runCatching { ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel",numberToCall,null),extras) }
+                            .onFailure { Toast.makeText(ctx,"Unable to place call. Check SIM selection and Phone permissions.",Toast.LENGTH_LONG).show() }
+                    }
                 } else {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",numberToCall,null))) }
-                        .onFailure { Toast.makeText(ctx,"Call permission is required to place calls.",Toast.LENGTH_LONG).show() }
+                    Toast.makeText(ctx,"Allow Phone permission and select Smart Dialer Pro as the Default Phone app before calling.",Toast.LENGTH_LONG).show()
                 }
             })
         }

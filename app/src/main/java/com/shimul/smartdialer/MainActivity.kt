@@ -290,6 +290,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit,onSimSelected:(PhoneAccountHandle?)->Unit) {
     val ctx=LocalContext.current
     val keypadView=LocalView.current
@@ -666,7 +667,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. It does not require Shizuku or Wireless Debugging. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
-        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear. Shizuku and Wireless Debugging are not required.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})

@@ -2,6 +2,7 @@ package com.shimul.smartdialer
 
 import android.Manifest
 import android.app.role.RoleManager
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager

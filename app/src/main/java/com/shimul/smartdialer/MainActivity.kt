@@ -765,14 +765,14 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
+        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recordings are saved as AMR-NB audio in 3GP files. The app uses microphone-first capture and temporarily routes the call to speaker while recording to improve remote-voice pickup. Android/Honor restrictions may still prevent one side from being captured; test a short call before relying on a recording."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
         if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.9.0 • AMOLED dialer interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.9.3. Full-screen in-call appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.9.6 • AMOLED and Liquid Glass dialer",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.9.6. Google Contacts integration, lock-aware incoming call popup, selectable ringtone and AMR 3GP call recording."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

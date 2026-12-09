@@ -7,10 +7,6 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaRecorder
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Handler
-import android.os.Looper
 import android.os.Build
 import android.os.IBinder
 import android.provider.MediaStore
@@ -48,12 +44,9 @@ class CallRecordingService : Service() {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
         val file = File(folder, "${safeLabel}_$stamp.m4a")
-        val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_CALL,
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
-        )
+        // VOICE_CALL is attempted only as an OEM/platform-authorized source.
+        // Never fall back to ambient microphone capture and mislabel it as a call recording.
+        val sources = listOf(MediaRecorder.AudioSource.VOICE_CALL)
         for (source in sources) {
             val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
             try {
@@ -69,7 +62,6 @@ class CallRecordingService : Service() {
                 outputFile = file
                 startedAtMillis = System.currentTimeMillis()
                 active = true
-                playRecordingTone()
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ID, notification("Recording active • source ${sourceName(source)}")
                 )
@@ -81,7 +73,7 @@ class CallRecordingService : Service() {
             }
         }
         getSystemService(NotificationManager::class.java).notify(
-            NOTIFICATION_ID, notification("Audio capture unavailable on this call")
+            NOTIFICATION_ID, notification("Call recording unavailable: Android blocked call audio capture")
         )
         stopForeground(STOP_FOREGROUND_DETACH)
         stopSelf()
@@ -117,14 +109,6 @@ class CallRecordingService : Service() {
             values.put(MediaStore.Audio.Media.IS_PENDING, 0)
             contentResolver.update(uri, values, null, null)
             file.delete()
-        }
-    }
-
-    private fun playRecordingTone() {
-        runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
-            Handler(Looper.getMainLooper()).postDelayed({ runCatching { tone.release() } }, 650L)
         }
     }
 

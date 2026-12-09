@@ -8,20 +8,25 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.VideoProfile
 import android.telecom.TelecomManager
 import android.telecom.PhoneAccountHandle
+import android.telephony.PhoneNumberUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
@@ -73,7 +78,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
-private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
+private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long, val count: Int = 1)
 private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +86,11 @@ private data class AudioItem(val name: String, val uri: Uri, val date: Long, val
 fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var page by remember { mutableStateOf(Page.Home) }
     var number by remember { mutableStateOf("") }
+    var contactSearch by remember { mutableStateOf("") }
+    val voiceSearchLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if(!spoken.isNullOrBlank()) { contactSearch=spoken; page=Page.Contacts }
+    }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
     var featureRefresh by remember { mutableIntStateOf(0) }
@@ -109,8 +119,34 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
-                    Text(if(isBangla) "কন্টাক্ট খুঁজুন" else "Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { page=Page.Contacts })
-                    IconButton(onClick={openGoogleContacts(ctx)}) { Icon(Icons.Default.Mic,"Voice search / contacts",tint=fg) }
+                    OutlinedTextField(
+                        value=contactSearch,
+                        onValueChange={contactSearch=it;page=Page.Contacts},
+                        modifier=Modifier.weight(1f),
+                        singleLine=true,
+                        placeholder={Text(if(isBangla) "কন্টাক্ট খুঁজুন" else "Search contacts")},
+                        leadingIcon={Icon(Icons.Default.Search,null)},
+                        textStyle=androidx.compose.ui.text.TextStyle(fontSize=16.sp,color=fg),
+                        colors=OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor=Color.Transparent,
+                            unfocusedBorderColor=Color.Transparent,
+                            focusedContainerColor=Color.Transparent,
+                            unfocusedContainerColor=Color.Transparent,
+                            focusedTextColor=fg,
+                            unfocusedTextColor=fg,
+                            focusedPlaceholderColor=fg.copy(alpha=.55f),
+                            unfocusedPlaceholderColor=fg.copy(alpha=.55f),
+                            focusedLeadingIconColor=accentColor,
+                            unfocusedLeadingIconColor=accentColor
+                        )
+                    )
+                    IconButton(onClick={
+                        val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak a contact name or phone number")
+                        runCatching { voiceSearchLauncher.launch(intent) }
+                            .onFailure { Toast.makeText(ctx,"Voice search is unavailable on this device",Toast.LENGTH_SHORT).show() }
+                    }) { Icon(Icons.Default.Mic,"Voice search",tint=fg) }
                 }
                 if(page==Page.Home) LazyRow(
                     modifier=Modifier.fillMaxWidth().padding(top=12.dp),
@@ -135,6 +171,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text(if(isBangla) "হোম" else "Home")})
                 NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text(if(isBangla) "কিপ্যাড" else "Keypad")})
                 NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text(if(isBangla) "কন্টাক্ট" else "Contacts")})
+                NavigationBarItem(selected=page==Page.Recordings,onClick={page=Page.Recordings},icon={Icon(Icons.Default.LibraryMusic,"Recordings")},label={Text("Recordings")})
             }}
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
@@ -158,7 +195,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                     }
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
-                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
+                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
                 }
@@ -221,6 +258,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     Column(
@@ -243,8 +281,8 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 .padding(start=16.dp,end=8.dp,top=8.dp,bottom=8.dp),
             verticalAlignment=Alignment.CenterVertically
         ) {
-            Text(number.ifBlank { "Enter number" },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
-            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}) {
+            Text(number.ifBlank { "Enter number" }.let { if(number.isBlank()) it else (PhoneNumberUtils.formatNumber(number,Locale.getDefault().country) ?: number) },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
+            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, onLongClick={onNumber("")}).size(48.dp)) {
                 Icon(Icons.Default.Backspace,"Delete last digit",tint=Color(0xFF65D9FF))
             }
         }
@@ -270,17 +308,70 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(18.dp)) {
-                Icon(Icons.Default.Clear,null); Spacer(Modifier.width(6.dp)); Text("Clear")
+        val digits=number.filter { it.isDigit() }
+        val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
+        val suggestions= remember(digits,contactsAllowed) {
+            if(digits.isBlank() || !contactsAllowed) emptyList()
+            else loadContacts(ctx).filter { contact ->
+                contact.phone.filter { it.isDigit() }.contains(digits) || t9Encode(contact.name).startsWith(digits)
+            }.distinctBy { it.id }.take(5)
+        }
+        if(suggestions.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text("CONTACT MATCHES",color=Color(0xFF65D9FF),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+                suggestions.forEach { match ->
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF203248),RoundedCornerShape(14.dp)).clickable { onNumber(match.phone) }.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(34.dp).background(Color(0xFF31536A),CircleShape),contentAlignment=Alignment.Center) {
+                            Text(match.name.take(1).uppercase(),color=Color.White,fontWeight=FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f).padding(start=10.dp)) {
+                            Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=1)
+                            Text(match.phone,color=Color(0xFFB9C8D7),fontSize=12.sp)
+                        }
+                        Icon(Icons.Default.Call,null,tint=Color(0xFF65D9FF))
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.Clear,null); Text("Clear",fontSize=12.sp)
+            }
+            OutlinedButton(onClick={
+                val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() || it=='+' || it=='*' || it=='#' }.orEmpty()
+                if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()
+            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=12.sp)
             }
             Button(
                 onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
-                modifier=Modifier.weight(1.5f).height(52.dp),
-                shape=RoundedCornerShape(18.dp),
+                modifier=Modifier.weight(1.45f).height(52.dp),
+                shape=CircleShape,
                 colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16A66A),contentColor=Color.White)
-            ) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call",fontWeight=FontWeight.SemiBold) }
+            ) { Icon(Icons.Default.Call,null); Text("Call",fontWeight=FontWeight.SemiBold) }
         }
+        if(number.isNotBlank()) {
+            OutlinedButton(onClick={
+                runCatching {
+                    ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                        .setType(ContactsContract.Contacts.CONTENT_TYPE)
+                        .putExtra(ContactsContract.Intents.Insert.PHONE,number))
+                }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() }
+            },modifier=Modifier.fillMaxWidth().padding(top=8.dp),shape=RoundedCornerShape(16.dp)) {
+                Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts")
+            }
+        }
+    }
+}
+
+private fun openContactInGoogleOrSystem(context: Context, contactId: Long) {
+    val uri=Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,contactId.toString())
+    val google=Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.contacts")
+    try { context.startActivity(google) }
+    catch (_: Exception) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW,uri)) }
+        catch (_: Exception) { Toast.makeText(context,"No Contacts app is available",Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -306,9 +397,8 @@ private fun openGoogleContacts(context: Context) {
     }
 }
 
-@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit,onCall:(String)->Unit) {
+@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit,onCall:(String)->Unit,searchText:String,onSearchText:(String)->Unit) {
     val ctx=LocalContext.current
-    var query by remember { mutableStateOf("") }
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
     val contacts= remember(refresh,allowed,favoritesOnly) { if(allowed) loadContacts(ctx).filter{!favoritesOnly || it.starred} else emptyList() }
     Column {
@@ -317,11 +407,11 @@ private fun openGoogleContacts(context: Context) {
             IconButton(onClick={runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))}.onFailure{Toast.makeText(ctx,"Open Android Settings > Accounts > Google > Contacts sync",Toast.LENGTH_LONG).show()}}){Icon(Icons.Default.Sync,"Google sync",tint=fg)}
             IconButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE))}.onFailure{Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Default.PersonAdd,"Add contact",tint=fg)}
         }
-        OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
+        OutlinedTextField(value=searchText,onValueChange=onSearchText,modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
         if(!allowed) Button(onClick={onRefresh}){Text("Grant contacts permission")}
         else LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            items(contacts.filter{it.name.contains(query,true)||it.phone.contains(query)}) { c ->
-                Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(15.dp)).clickable { runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,c.id.toString())))} }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+            items(contacts.filter{it.name.contains(searchText,true)||it.phone.contains(searchText)}) { c ->
+                Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(15.dp)).clickable { openContactInGoogleOrSystem(ctx,c.id) }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).background(Color(0xFF174A67),CircleShape),contentAlignment=Alignment.Center){Text(c.name.take(1).uppercase(),color=Color.White)}
                     Column(Modifier.padding(start=12.dp).weight(1f)){Text(c.name,color=fg,fontWeight=FontWeight.SemiBold);Text(c.phone,color=fg.copy(alpha=.65f),fontSize=12.sp)}
                     if(c.starred) Icon(Icons.Default.Star,null,tint=Color(0xFFFFC857))
@@ -350,7 +440,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
         items(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }) { c ->
             Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onNumber(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Icon(when(c.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF))
-                Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date)),fontSize=11.sp,color=fg.copy(alpha=.65f))}
+                Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),fontSize=11.sp,color=fg.copy(alpha=.65f))}
                 IconButton(onClick={onCall(c.number)}){Icon(Icons.Default.Call,"Call back",tint=Color(0xFF55C8EF))}
             }
         }
@@ -369,7 +459,20 @@ private fun loadCalls(ctx:Context):List<CallItem> {
         val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
         while(c.moveToNext() && out.size<100) out.add(CallItem(c.getString(n)?:c.getString(p)?:"Unknown",c.getString(p)?:"",c.getInt(t),c.getLong(d),c.getLong(du)))
     } }
-    return out
+    return out.groupBy { it.number }.values.map { group ->
+        val latest=group.first()
+        latest.copy(count=group.size)
+    }
+}
+
+private fun t9Encode(value:String):String {
+    val map=mapOf(
+        'A' to '2','B' to '2','C' to '2','D' to '3','E' to '3','F' to '3',
+        'G' to '4','H' to '4','I' to '4','J' to '5','K' to '5','L' to '5',
+        'M' to '6','N' to '6','O' to '6','P' to '7','Q' to '7','R' to '7','S' to '7',
+        'T' to '8','U' to '8','V' to '8','W' to '9','X' to '9','Y' to '9','Z' to '9'
+    )
+    return value.uppercase().mapNotNull { map[it] }.joinToString("")
 }
 
 @Composable private fun RecordingLibrary(card:Color,fg:Color,onPermissions:()->Unit) {
@@ -450,10 +553,10 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("VoIP call monitor","Enable supported app detection in Android Accessibility settings",card,fg,{runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }})
+        SettingRow("Recording compatibility","Only Android/OEM-authorized call audio sources are attempted; VoIP screen monitoring is not used",card,fg,{Toast.makeText(context,"Recording availability depends on Android and the phone manufacturer. Unsupported audio capture stays disabled.",Toast.LENGTH_LONG).show()})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
-        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM and VoIP call-audio capture depends on Android audio routing and the specific app/device. Enable the Accessibility monitor for supported VoIP apps, make a test call, then check the Recording Library. Both-side audio is not guaranteed on every route.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("Only Android/OEM-authorized call-audio capture is attempted. Many Android devices block third-party call recording entirely. This app does not record VoIP calls by monitoring other apps, and does not fall back to secretly capturing microphone audio. A visible status notification is shown when capture is attempted; unsupported devices report unavailable.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})

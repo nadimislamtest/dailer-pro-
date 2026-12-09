@@ -18,6 +18,7 @@ import android.telecom.VideoProfile
 import android.telecom.TelecomManager
 import android.telecom.PhoneAccountHandle
 import android.telephony.PhoneNumberUtils
+import android.telephony.SubscriptionManager
 import android.widget.Toast
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
@@ -333,8 +334,10 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val ctx=LocalContext.current
     val keypadView=LocalView.current
     val telecom=remember { ctx.getSystemService(TelecomManager::class.java) }
-    val simAccounts=remember { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
-    val simLabels=remember(simAccounts) { simAccounts.mapIndexed { index,handle -> runCatching { telecom.getPhoneAccount(handle)?.label?.toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: "SIM " + (index+1) } }
+    val hasPhoneState=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_PHONE_STATE)==PackageManager.PERMISSION_GRANTED
+    val simAccounts=remember(hasPhoneState) { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
+    val activeSubscriptions=remember(hasPhoneState) { if(hasPhoneState) runCatching { SubscriptionManager.from(ctx).activeSubscriptionInfoList.orEmpty() }.getOrDefault(emptyList()) else emptyList() }
+    val simOptions=remember(activeSubscriptions,simAccounts) { if(activeSubscriptions.isNotEmpty()) activeSubscriptions.sortedBy { it.simSlotIndex }.mapIndexed { index, sub -> val handle=simAccounts.firstOrNull { it.id==sub.subscriptionId.toString() } ?: simAccounts.getOrNull(index); Triple("SIM ${sub.simSlotIndex+1}",sub.carrierName?.toString()?.takeIf { it.isNotBlank() } ?: "Mobile network",handle) } else simAccounts.mapIndexed { index, handle -> Triple("SIM ${index+1}",runCatching { telecom.getPhoneAccount(handle)?.label?.toString() }.getOrNull() ?: "Mobile network",handle) } }
     var selectedSim by remember { mutableIntStateOf(0) }
     var showSimMenu by remember { mutableStateOf(false) }
     val keys=remember { listOf("1","2","3","4","5","6","7","8","9","*","0","#") }
@@ -350,29 +353,30 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             Surface(onClick={showSimMenu=true},shape=RoundedCornerShape(18.dp),color=card,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF55565C))) {
                 Row(Modifier.padding(horizontal=18.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(28.dp).background(Color(0xFF287A45),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center) { Text((selectedSim+1).toString(),color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp) }
-                    Spacer(Modifier.width(12.dp)); Text(simLabels.getOrNull(selectedSim) ?: "SIM 1",color=fg,fontSize=17.sp,fontWeight=FontWeight.Medium,maxLines=1); Spacer(Modifier.width(14.dp)); Icon(Icons.Default.ArrowDropDown,null,tint=fg)
+                    Spacer(Modifier.width(12.dp)); Text(simOptions.getOrNull(selectedSim)?.first ?: "SIM 1",color=fg,fontSize=17.sp,fontWeight=FontWeight.Medium,maxLines=1); Spacer(Modifier.width(14.dp)); Icon(Icons.Default.ArrowDropDown,null,tint=fg)
                 }
             }
             DropdownMenu(expanded=showSimMenu,onDismissRequest={showSimMenu=false}) {
-                (simLabels.ifEmpty { listOf("SIM 1") }).forEachIndexed { index,label -> DropdownMenuItem(text={Text(label)},onClick={selectedSim=index.coerceAtMost((simLabels.size-1).coerceAtLeast(0));onSimSelected(simAccounts.getOrNull(index));showSimMenu=false}) }
+                if(simOptions.isEmpty()) DropdownMenuItem(text={Text("No active SIM found")},onClick={showSimMenu=false})
+                else simOptions.forEachIndexed { index,option -> DropdownMenuItem(text={Column { Text(option.first); Text(option.second,fontSize=11.sp,color=Color.Gray) }},onClick={selectedSim=index;onSimSelected(option.third);showSimMenu=false}) }
             }
         }
         Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(number.ifBlank { "" }.let { if(it.isBlank()) "" else (PhoneNumberUtils.formatNumber(it,Locale.getDefault().country) ?: it) },modifier=Modifier.weight(1f),color=fg,fontSize=30.sp,fontWeight=FontWeight.Normal,maxLines=1)
             IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},modifier=Modifier.size(48.dp).combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},onLongClick={onNumber("")})) { Icon(Icons.Default.Backspace,"Delete last digit; long press to clear",tint=Color(0xFF8E8E93),modifier=Modifier.size(28.dp)) }
         }
-        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             keys.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     row.forEach { key ->
-                        Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.weight(1f).height(78.dp),shape=RoundedCornerShape(48.dp),color=Color(0xFF0D0E11),contentColor=Color(0xFFF5F5F7)) {
-                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) { Text(key,fontSize=32.sp,fontWeight=FontWeight.Normal,lineHeight=34.sp); if(!letters[key].isNullOrEmpty()) Text(letters[key].orEmpty(),fontSize=14.sp,color=Color(0xFFA7A8B0),lineHeight=17.sp) }
+                        Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.weight(1f).height(74.dp),shape=RoundedCornerShape(48.dp),color=Color(0xFF0D0E11),contentColor=Color(0xFFF5F5F7)) {
+                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) { Text(key,fontSize=30.sp,fontWeight=FontWeight.Normal,lineHeight=32.sp); if(!letters[key].isNullOrEmpty()) Text(letters[key].orEmpty(),fontSize=13.sp,color=Color(0xFFA7A8B0),lineHeight=16.sp) }
                         }
                     }
                 }
             }
         }
-        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},enabled=number.isNotBlank(),modifier=Modifier.width(162.dp).height(70.dp).padding(top=2.dp),shape=RoundedCornerShape(40.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF79BD83),contentColor=Color(0xFF14241A),disabledContainerColor=Color(0xFF36563D),disabledContentColor=Color(0xFFB8E8C5))) { Icon(Icons.Default.Call,null,modifier=Modifier.size(26.dp)); Spacer(Modifier.width(12.dp)); Text("Call",fontSize=19.sp,fontWeight=FontWeight.Medium) }
+        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},enabled=number.isNotBlank(),modifier=Modifier.width(154.dp).height(66.dp).padding(top=2.dp),shape=RoundedCornerShape(40.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF79BD83),contentColor=Color(0xFF14241A),disabledContainerColor=Color(0xFF36563D),disabledContentColor=Color(0xFFB8E8C5))) { Icon(Icons.Default.Call,null,modifier=Modifier.size(26.dp)); Spacer(Modifier.width(12.dp)); Text("Call",fontSize=19.sp,fontWeight=FontWeight.Medium) }
         if(suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text("CONTACT MATCHES",color=Color(0xFF0A84FF),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
@@ -727,7 +731,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.8.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.8.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.9.0 • AMOLED dialer interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.9.0. AMOLED dialer appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

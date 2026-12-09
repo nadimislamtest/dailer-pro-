@@ -1,4 +1,4 @@
-name: Build Smart Dialer Pro APK
+name: Build Smart Dialer Pro Release APK
 
 on:
   push:
@@ -10,12 +10,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: smart-dialer-apk-${{ github.ref }}
+  group: smart-dialer-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Compile and package debug and release APKs
+  build-release:
+    name: Build installable release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -33,30 +33,25 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Verify project files
+      - name: Verify Android project
         run: |
           test -f settings.gradle.kts
           test -f build.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
-          echo "Android project structure verified"
 
-      - name: Build debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+      - name: Build RELEASE APK only
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
 
-      - name: Verify APK output
+      - name: Verify release APK
         run: |
-          ls -lah app/build/outputs/apk/debug/
-          ls -lah app/build/outputs/apk/release/
-          test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/apk/release/app-release.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload installable APK
+      - name: Upload RELEASE APK only
         uses: actions/upload-artifact@v4
         with:
-          name: Smart-Dialer-Pro-1.8.0-APKs
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+          name: Smart-Dialer-Pro-1.9.0-Release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

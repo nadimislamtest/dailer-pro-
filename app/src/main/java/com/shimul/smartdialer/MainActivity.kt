@@ -130,6 +130,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val fg = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=accentColor, background=bg, surface=card) else lightColorScheme(primary=accentColor)) {
         Scaffold(containerColor=bg, topBar={
+            if(page!=Page.Keypad) {
             Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
@@ -179,6 +180,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         },
             bottomBar={ NavigationBar(containerColor=card) {
@@ -637,7 +639,6 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         Text("Call Assist",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,bottom=8.dp))
         SettingRow("Caller ID & spam","Incoming number display + your local spam list",card,fg,{showSpamManager=true})
         Text("General",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=18.dp,bottom=8.dp))
-        SettingRow("Accessibility","View supported accessibility options",card,fg,{infoTitle="Accessibility";infoMessage="Accessibility permissions are controlled by Android for user safety. This dialer does not require accessibility access for ordinary cellular calling or call history."})
         SettingRow("Assisted dialing","Set default country code for local numbers",card,fg,{showAssisted=true})
         SettingRow("Blocked numbers","Manage your local spam list",card,fg,{showSpamManager=true})
         SettingRow("Calling accounts","SIM choice is shown when you place a call",card,fg,{infoTitle="Calling accounts";infoMessage="Available SIMs are detected from Android Telecom. When you place a call, choose the SIM in the in-app SIM selector. Carrier-level SIM settings remain managed by Android."})
@@ -664,7 +665,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. It does not require Shizuku or Wireless Debugging. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
+        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
         if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})

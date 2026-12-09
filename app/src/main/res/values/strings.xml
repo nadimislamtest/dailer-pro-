@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Smart Dialer Pro</string>
+    <string name="call_recording_accessibility_description">Optional helper used to improve cellular call audio capture. Recording is shown in the dialer and foreground notification.</string>
 </resources>

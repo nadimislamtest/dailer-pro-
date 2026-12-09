@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.Call
@@ -18,6 +19,7 @@ import android.telephony.PhoneNumberUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -84,6 +86,11 @@ private data class AudioItem(val name: String, val uri: Uri, val date: Long, val
 fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var page by remember { mutableStateOf(Page.Home) }
     var number by remember { mutableStateOf("") }
+    var contactSearch by remember { mutableStateOf("") }
+    val voiceSearchLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if(!spoken.isNullOrBlank()) { contactSearch=spoken; page=Page.Contacts }
+    }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
     var featureRefresh by remember { mutableIntStateOf(0) }
@@ -112,8 +119,34 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
-                    Text(if(isBangla) "কন্টাক্ট খুঁজুন" else "Search contacts",color=fg.copy(alpha=.72f),fontSize=17.sp,modifier=Modifier.weight(1f).clickable { page=Page.Contacts })
-                    IconButton(onClick={openGoogleContacts(ctx)}) { Icon(Icons.Default.Mic,"Voice search / contacts",tint=fg) }
+                    OutlinedTextField(
+                        value=contactSearch,
+                        onValueChange={contactSearch=it;page=Page.Contacts},
+                        modifier=Modifier.weight(1f),
+                        singleLine=true,
+                        placeholder={Text(if(isBangla) "কন্টাক্ট খুঁজুন" else "Search contacts")},
+                        leadingIcon={Icon(Icons.Default.Search,null)},
+                        textStyle=androidx.compose.ui.text.TextStyle(fontSize=16.sp,color=fg),
+                        colors=OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor=Color.Transparent,
+                            unfocusedBorderColor=Color.Transparent,
+                            focusedContainerColor=Color.Transparent,
+                            unfocusedContainerColor=Color.Transparent,
+                            focusedTextColor=fg,
+                            unfocusedTextColor=fg,
+                            focusedPlaceholderColor=fg.copy(alpha=.55f),
+                            unfocusedPlaceholderColor=fg.copy(alpha=.55f),
+                            focusedLeadingIconColor=accentColor,
+                            unfocusedLeadingIconColor=accentColor
+                        )
+                    )
+                    IconButton(onClick={
+                        val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak a contact name or phone number")
+                        runCatching { voiceSearchLauncher.launch(intent) }
+                            .onFailure { Toast.makeText(ctx,"Voice search is unavailable on this device",Toast.LENGTH_SHORT).show() }
+                    }) { Icon(Icons.Default.Mic,"Voice search",tint=fg) }
                 }
                 if(page==Page.Home) LazyRow(
                     modifier=Modifier.fillMaxWidth().padding(top=12.dp),
@@ -162,7 +195,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                     }
                     Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
-                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall)
+                    Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
                 }
@@ -364,9 +397,8 @@ private fun openGoogleContacts(context: Context) {
     }
 }
 
-@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit,onCall:(String)->Unit) {
+@Composable private fun ContactList(card:Color,fg:Color,favoritesOnly:Boolean,refresh:Int,onRefresh:()->Unit,onCall:(String)->Unit,searchText:String,onSearchText:(String)->Unit) {
     val ctx=LocalContext.current
-    var query by remember { mutableStateOf("") }
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
     val contacts= remember(refresh,allowed,favoritesOnly) { if(allowed) loadContacts(ctx).filter{!favoritesOnly || it.starred} else emptyList() }
     Column {
@@ -375,10 +407,10 @@ private fun openGoogleContacts(context: Context) {
             IconButton(onClick={runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))}.onFailure{Toast.makeText(ctx,"Open Android Settings > Accounts > Google > Contacts sync",Toast.LENGTH_LONG).show()}}){Icon(Icons.Default.Sync,"Google sync",tint=fg)}
             IconButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE))}.onFailure{Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show()}}){Icon(Icons.Default.PersonAdd,"Add contact",tint=fg)}
         }
-        OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
+        OutlinedTextField(value=searchText,onValueChange=onSearchText,modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search name or number")},leadingIcon={Icon(Icons.Default.Search,null)})
         if(!allowed) Button(onClick={onRefresh}){Text("Grant contacts permission")}
         else LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            items(contacts.filter{it.name.contains(query,true)||it.phone.contains(query)}) { c ->
+            items(contacts.filter{it.name.contains(searchText,true)||it.phone.contains(searchText)}) { c ->
                 Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(15.dp)).clickable { openContactInGoogleOrSystem(ctx,c.id) }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).background(Color(0xFF174A67),CircleShape),contentAlignment=Alignment.Center){Text(c.name.take(1).uppercase(),color=Color.White)}
                     Column(Modifier.padding(start=12.dp).weight(1f)){Text(c.name,color=fg,fontWeight=FontWeight.SemiBold);Text(c.phone,color=fg.copy(alpha=.65f),fontSize=12.sp)}

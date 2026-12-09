@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 /** Android Telecom entry point for the selected default dialer. */
 class SmartInCallService : InCallService() {
     private fun recordingEnabled(): Boolean =
-        getSharedPreferences("recording_preferences", MODE_PRIVATE).getBoolean("auto_recording_enabled", false)
+        getSharedPreferences("recording_preferences", MODE_PRIVATE).getBoolean("auto_recording_enabled", true)
 
     private fun startCallRecording(call: Call) {
         if (!recordingEnabled()) return

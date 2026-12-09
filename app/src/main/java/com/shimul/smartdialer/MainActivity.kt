@@ -194,11 +194,11 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                             Button(onClick={showCardEditor=true},modifier=Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF0A84FF),contentColor=Color(0xFF1C1C1E))){Text("Edit calling card")}
                         }
                         Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Text("Favorites",color=fg,fontSize=18.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                            Text("Favorites",color=fg,fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
                             TextButton(onClick={openGoogleContacts(ctx)}){Text("View contacts")}
                         }
                         FavoriteStrip(card,fg,refresh,requestCall)
-                        Text("Today",color=Color(0xFF0A84FF),fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
+                        Text("Today",color=Color(0xFF0A84FF),fontSize=16.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                         }
                     }
@@ -256,11 +256,25 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             if(contactName!=null) Text(contactName,color=fg,fontWeight=FontWeight.SemiBold,fontSize=16.sp,modifier=Modifier.padding(top=3.dp))
             Text(number,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=3.dp))
             if(isLocallyReportedSpam(LocalContext.current,number)) Text("⚠ Locally reported spam number",color=Color(0xFFFF7777),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=4.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(state==Call.STATE_RINGING) Button(onClick={runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}},modifier=Modifier.weight(1f)){Icon(Icons.Default.Call,null);Text("Answer")}
-                if(state==Call.STATE_ACTIVE) OutlinedButton(onClick={runCatching{call.hold()}.getOrNull() ?: Unit},modifier=Modifier.weight(1f)){Text("Hold")}
-                if(state==Call.STATE_HOLDING) OutlinedButton(onClick={runCatching{call.unhold()}.getOrNull() ?: Unit},modifier=Modifier.weight(1f)){Text("Resume")}
-                Button(onClick={runCatching{call.disconnect()}.getOrNull() ?: Unit},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Icon(Icons.Default.CallEnd,null);Text("End")}
+            if(state==Call.STATE_ACTIVE) {
+                val recording = RecordingUiState.isRecording
+                val recordingStatus = RecordingUiState.status
+                Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Button(onClick={if(recording) CallRecordingService.stop(context) else CallRecordingService.start(context,number)},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=if(recording) Color(0xFF8E2525) else Color(0xFF303036))) {
+                        Icon(if(recording) Icons.Default.StopCircle else Icons.Default.FiberManualRecord,null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if(recording) "Recording" else "Record")
+                    }
+                    OutlinedButton(onClick={runCatching{call.hold()}.getOrNull() ?: Unit},modifier=Modifier.weight(1f)){Text("Hold")}
+                    Button(onClick={runCatching{call.disconnect()}.getOrNull() ?: Unit},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Icon(Icons.Default.CallEnd,null);Text("End")}
+                }
+                if(recording) Text("● Microphone recording active",color=Color(0xFFFF453A),fontSize=11.sp,modifier=Modifier.padding(top=5.dp))
+                else if(!recordingStatus.isNullOrBlank()) Text(recordingStatus,color=fg.copy(alpha=.62f),fontSize=11.sp,modifier=Modifier.padding(top=5.dp))
+            } else {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if(state==Call.STATE_RINGING) Button(onClick={runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}},modifier=Modifier.weight(1f)){Icon(Icons.Default.Call,null);Text("Answer")}
+                    Button(onClick={runCatching{call.disconnect()}.getOrNull() ?: Unit},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Icon(Icons.Default.CallEnd,null);Text("End")}
+                }
             }
         }
     }
@@ -271,14 +285,14 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val ctx=LocalContext.current
     val keypadView=LocalView.current
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp,bottom=8.dp)
-            .background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp,vertical=12.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=2.dp,bottom=4.dp)
+            .background(card,RoundedCornerShape(24.dp)).padding(horizontal=12.dp,vertical=8.dp),
         horizontalAlignment=Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Keypad",color=fg,fontSize=20.sp,fontWeight=FontWeight.Bold)
-                Text("Enter a phone number",color=fg.copy(alpha=.58f),fontSize=11.sp)
+                Text("Keypad",color=fg,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                Text("Enter a phone number",color=fg.copy(alpha=.58f),fontSize=10.sp)
             }
             Surface(shape=CircleShape,color=Color(0xFF2C2C2E)) {
                 Icon(Icons.Default.Dialpad,null,tint=Color(0xFF0A84FF),modifier=Modifier.padding(10.dp).size(20.dp))
@@ -302,19 +316,19 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         keys.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                 row.forEach { key ->
-                    Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.padding(vertical=3.dp).size(62.dp),
+                    Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.padding(vertical=2.dp).size(54.dp),
                         shape=CircleShape,color=if(key=="0") Color(0xFF3A3A3C) else Color(0xFF2C2C2E),
                         contentColor=Color(0xFFF5F5F7),tonalElevation=1.dp) {
                         Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                            Text(key,fontSize=23.sp,fontWeight=FontWeight.Medium)
-                            Text(letters[key] ?: "",fontSize=8.sp,color=Color(0xFF8E8E93),letterSpacing=1.sp)
+                            Text(key,fontSize=21.sp,fontWeight=FontWeight.Medium)
+                            Text(letters[key] ?: "",fontSize=7.sp,color=Color(0xFF8E8E93),letterSpacing=1.sp)
                         }
                     }
                 }
             }
         }
         Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
-            enabled=number.isNotBlank(),modifier=Modifier.fillMaxWidth(.72f).padding(top=8.dp).height(50.dp),
+            enabled=number.isNotBlank(),modifier=Modifier.fillMaxWidth().padding(top=6.dp).height(46.dp),
             shape=CircleShape,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF30D158),contentColor=Color.White,disabledContainerColor=Color(0xFF1C3A28),disabledContentColor=Color(0xFFB8E8C5))) {
             Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
         }
@@ -660,14 +674,14 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("iOS-inspired dark appearance",color=fg);Text("Pure black, graphite surfaces and clean system typography",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
         SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
         SettingRow("Permissions","Contacts, call log, microphone and notification access",card,fg,onPermissions)
-        var autoRecording by remember { mutableStateOf(context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).getBoolean("auto_recording_enabled",false)) }
+        var autoRecording by remember { mutableStateOf(context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).getBoolean("auto_recording_enabled",true)) }
         Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable {
             autoRecording=!autoRecording
             context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",autoRecording).apply()
         }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Automatic call recording",color=fg,fontWeight=FontWeight.Medium)
-                Text("Opt in first • visible recording notification stays on",color=fg.copy(alpha=.6f),fontSize=12.sp)
+                Text("Starts when a call connects • microphone mode with visible notification",color=fg.copy(alpha=.6f),fontSize=12.sp)
             }
             Switch(checked=autoRecording,onCheckedChange={enabled ->
                 autoRecording=enabled
@@ -682,7 +696,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected",card,fg,{infoTitle="Shizuku";infoMessage=if(shizuku) "Shizuku is connected. It does not bypass Android call-audio protection or grant hidden recording capabilities." else "Shizuku is optional. Start the Shizuku service from its own app before requesting access. Core dialer, contacts and call history do not require it."})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.6.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.6.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.7.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.6.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

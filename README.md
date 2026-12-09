@@ -20,3 +20,9 @@ The recorder attempts only Android's `MediaRecorder.AudioSource.VOICE_CALL` sour
 ## Build
 
 GitHub Actions builds debug and minified/resource-shrunk release APKs. The release APK is signed with the debug key for sideload testing, not Play Store distribution. Configure a private signing key before publishing.
+
+
+## Version 1.7.0
+- Compact keypad layout with a full-width call action and reduced spacing.
+- Automatic microphone recording when a call connects, with a visible notification and an in-call Record/Stop control.
+- Recording remains device-dependent; the remote caller may not be captured clearly by the microphone.

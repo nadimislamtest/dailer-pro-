@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compile and package debug APK
+    name: Compile and package debug and release APKs
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -42,17 +42,21 @@ jobs:
           echo "Android project structure verified"
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
       - name: Verify APK output
         run: |
           ls -lah app/build/outputs/apk/debug/
+          ls -lah app/build/outputs/apk/release/
           test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/release/app-release.apk
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Smart-Dialer-Pro-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Smart-Dialer-Pro-APKs
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

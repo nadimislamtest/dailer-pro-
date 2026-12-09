@@ -14,6 +14,7 @@ import android.telecom.Call
 import android.telecom.VideoProfile
 import android.telecom.TelecomManager
 import android.telecom.PhoneAccountHandle
+import android.telephony.PhoneNumberUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
-private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
+private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long, val count: Int = 1)
 private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,7 +248,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 .padding(start=16.dp,end=8.dp,top=8.dp,bottom=8.dp),
             verticalAlignment=Alignment.CenterVertically
         ) {
-            Text(number.ifBlank { "Enter number" },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
+            Text(number.ifBlank { "Enter number" }.let { if(number.isBlank()) it else (PhoneNumberUtils.formatNumber(number,Locale.getDefault().country) ?: number) },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
             IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, onLongClick={onNumber("")}).size(48.dp)) {
                 Icon(Icons.Default.Backspace,"Delete last digit",tint=Color(0xFF65D9FF))
             }
@@ -270,6 +271,31 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                             Text(key,fontSize=26.sp,fontWeight=FontWeight.Medium)
                             Text(letters[key] ?: "",fontSize=9.sp,color=Color(0xFF8FA7BC),letterSpacing=1.sp)
                         }
+                    }
+                }
+            }
+        }
+        val digits=number.filter { it.isDigit() }
+        val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
+        val suggestions= remember(digits,contactsAllowed) {
+            if(digits.isBlank() || !contactsAllowed) emptyList()
+            else loadContacts(ctx).filter { contact ->
+                contact.phone.filter { it.isDigit() }.contains(digits) || t9Encode(contact.name).startsWith(digits)
+            }.distinctBy { it.id }.take(5)
+        }
+        if(suggestions.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text("CONTACT MATCHES",color=Color(0xFF65D9FF),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+                suggestions.forEach { match ->
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF203248),RoundedCornerShape(14.dp)).clickable { onNumber(match.phone) }.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(34.dp).background(Color(0xFF31536A),CircleShape),contentAlignment=Alignment.Center) {
+                            Text(match.name.take(1).uppercase(),color=Color.White,fontWeight=FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f).padding(start=10.dp)) {
+                            Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=1)
+                            Text(match.phone,color=Color(0xFFB9C8D7),fontSize=12.sp)
+                        }
+                        Icon(Icons.Default.Call,null,tint=Color(0xFF65D9FF))
                     }
                 }
             }
@@ -382,7 +408,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
         items(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }) { c ->
             Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onNumber(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Icon(when(c.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF))
-                Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date)),fontSize=11.sp,color=fg.copy(alpha=.65f))}
+                Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),fontSize=11.sp,color=fg.copy(alpha=.65f))}
                 IconButton(onClick={onCall(c.number)}){Icon(Icons.Default.Call,"Call back",tint=Color(0xFF55C8EF))}
             }
         }
@@ -401,7 +427,20 @@ private fun loadCalls(ctx:Context):List<CallItem> {
         val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
         while(c.moveToNext() && out.size<100) out.add(CallItem(c.getString(n)?:c.getString(p)?:"Unknown",c.getString(p)?:"",c.getInt(t),c.getLong(d),c.getLong(du)))
     } }
-    return out
+    return out.groupBy { it.number }.values.map { group ->
+        val latest=group.first()
+        latest.copy(count=group.size)
+    }
+}
+
+private fun t9Encode(value:String):String {
+    val map=mapOf(
+        'A' to '2','B' to '2','C' to '2','D' to '3','E' to '3','F' to '3',
+        'G' to '4','H' to '4','I' to '4','J' to '5','K' to '5','L' to '5',
+        'M' to '6','N' to '6','O' to '6','P' to '7','Q' to '7','R' to '7','S' to '7',
+        'T' to '8','U' to '8','V' to '8','W' to '9','X' to '9','Y' to '9','Z' to '9'
+    )
+    return value.uppercase().mapNotNull { map[it] }.joinToString("")
 }
 
 @Composable private fun RecordingLibrary(card:Color,fg:Color,onPermissions:()->Unit) {

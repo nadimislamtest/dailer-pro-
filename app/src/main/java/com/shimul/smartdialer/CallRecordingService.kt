@@ -52,20 +52,23 @@ class CallRecordingService : Service() {
         val folder = File(getExternalFilesDir(null), "Recordings").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
+        // VOICE_CALL may prepare successfully but deliver silence on restricted Android builds.
+        // Prefer the physical microphone; speaker-assisted routing helps capture the remote voice.
         val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_CALL to "Direct call audio",
-            MediaRecorder.AudioSource.MIC to "Microphone"
+            MediaRecorder.AudioSource.MIC to "Microphone",
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION to "VoiceCommunication",
+            MediaRecorder.AudioSource.VOICE_RECOGNITION to "VoiceRecognition"
         )
         var lastError: Exception? = null
         for ((source, sourceName) in sources) {
-            val file = File(folder, safeLabel + "_" + stamp + "_" + sourceName.replace(" ", "") + ".m4a")
+            val file = File(folder, safeLabel + "_" + stamp + "_" + sourceName.replace(" ", "") + ".3gp")
             val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
             try {
                 candidate.setAudioSource(source)
-                candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                candidate.setAudioEncodingBitRate(128000)
-                candidate.setAudioSamplingRate(44100)
+                candidate.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                candidate.setAudioEncodingBitRate(12200)
+                candidate.setAudioSamplingRate(8000)
                 candidate.setOutputFile(file.absolutePath)
                 candidate.prepare()
                 candidate.start()
@@ -75,10 +78,7 @@ class CallRecordingService : Service() {
                 paused = false
                 RecordingUiState.isRecording = true
                 RecordingUiState.isPaused = false
-                RecordingUiState.status = if (source == MediaRecorder.AudioSource.VOICE_CALL)
-                    "Direct call-audio source active; verify both voices on this device."
-                else
-                    "Microphone fallback active. For the other caller's voice, use speakerphone; Android may block direct call audio."
+                RecordingUiState.status = "AMR-NB 3GP recording active via $sourceName. Speaker-assisted microphone capture; remote voice pickup depends on device restrictions."
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("Recording active • cellular call"))
                 return
             } catch (error: Exception) {
@@ -133,7 +133,7 @@ class CallRecordingService : Service() {
             RecordingUiState.isPaused = false
             val file = outputFile
             if (saved && file != null && file.exists() && file.length() > 1024L) {
-                RecordingUiState.status = "Recording saved to Smart Dialer Pro library"
+                RecordingUiState.status = "AMR 3GP recording saved to Smart Dialer Pro library"
             } else {
                 file?.let { runCatching { it.delete() } }
                 RecordingUiState.status = "Recording was too short or could not be saved"

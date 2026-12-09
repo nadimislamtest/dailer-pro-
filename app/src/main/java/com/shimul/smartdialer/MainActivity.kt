@@ -61,7 +61,7 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { requestDefaultDialer() }
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     private fun requiredPermissions(): Array<String> {
         val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -74,17 +74,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { SmartDialerApp(onDefaultDialer={requestDefaultDialer()},onPermissions={requestMissingPermissions()}) }
-        window.decorView.post { requestMissingPermissions() }
+        window.decorView.post { requestDefaultDialer() }
     }
     private fun requestDefaultDialer() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rm = getSystemService(RoleManager::class.java)
             if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER))
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER), 41)
-            else Toast.makeText(this,"Smart Dialer Pro is already the default phone app",Toast.LENGTH_SHORT).show()
+            else requestMissingPermissions()
         } else {
             startActivity(Intent(Intent.ACTION_DIAL))
+            requestMissingPermissions()
         }
+    }
+    @Deprecated("Deprecated by Android; retained for the RoleManager result on supported API levels")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==41) requestMissingPermissions()
     }
 }
 

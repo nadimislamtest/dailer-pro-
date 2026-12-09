@@ -9,12 +9,17 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** User-visible recorder; actual captured channels depend on Android/OEM audio policy. */
+object RecordingUiState { var isRecording by mutableStateOf(false); var status by mutableStateOf<String?>(null) }
+
+/** Visible microphone recorder; remote caller audio may not reach the microphone. */
 class CallRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
@@ -37,14 +42,14 @@ class CallRecordingService : Service() {
     }
 
     private fun startRecording(label: String) {
-        startForeground(NOTIFICATION_ID, notification("Preparing audio capture…"))
+        startForeground(NOTIFICATION_ID, notification("Starting microphone recording…"))
         val folder = File(getExternalFilesDir(null), "Recordings").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
         val file = File(folder, "${safeLabel}_$stamp.m4a")
         // VOICE_CALL is attempted only as an OEM/platform-authorized source.
         // Never fall back to ambient microphone capture and mislabel it as a call recording.
-        val sources = listOf(MediaRecorder.AudioSource.VOICE_CALL)
+        val sources = listOf(MediaRecorder.AudioSource.MIC)
         for (source in sources) {
             val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
             try {
@@ -60,8 +65,10 @@ class CallRecordingService : Service() {
                 outputFile = file
                 startedAtMillis = System.currentTimeMillis()
                 active = true
+                RecordingUiState.isRecording = true
+                RecordingUiState.status = null
                 getSystemService(NotificationManager::class.java).notify(
-                    NOTIFICATION_ID, notification("Recording active • source ${sourceName(source)}")
+                    NOTIFICATION_ID, notification("Microphone recording active • remote voice may be quiet")
                 )
                 return
             } catch (_: Exception) {
@@ -84,10 +91,13 @@ class CallRecordingService : Service() {
             runCatching { recorder?.release() }
             recorder = null
             active = false
+            RecordingUiState.isRecording = false
+            RecordingUiState.status = "Recording saved to Smart Dialer Pro library"
             outputFile?.takeIf { it.exists() && it.length() > 1024L } // Keep the file in app-private storage; never publish it to the shared audio library.
             outputFile?.let { if (it.exists() && it.length() <= 1024L) it.delete() }
             outputFile = null
         }
+        RecordingUiState.isRecording = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

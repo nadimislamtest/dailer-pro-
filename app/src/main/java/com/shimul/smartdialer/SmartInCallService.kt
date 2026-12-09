@@ -5,6 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.os.Build
+import android.app.KeyguardManager
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.net.Uri
+import android.provider.ContactsContract
 import androidx.core.app.NotificationCompat
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -28,7 +34,51 @@ class SmartInCallService : InCallService() {
     private fun startCallRecording(call: Call) {
         if (!recordingEnabled() || call.details.handle?.scheme != "tel") return
         val label = call.details.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "SIM_Call"
+        runCatching { beginRecordingAudioRoute() }
         runCatching { CallRecordingService.start(this, label) }
+    }
+
+    private var ringtone: Ringtone? = null
+    private fun contactRingtone(number: String): Uri? = runCatching {
+        val lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        contentResolver.query(lookup, arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.CUSTOM_RINGTONE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(ContactsContract.Contacts.CUSTOM_RINGTONE))?.takeIf { it.isNotBlank() }?.let(Uri::parse) else null
+        }
+    }.getOrNull()
+
+    private fun startIncomingRingtone(call: Call) {
+        stopIncomingRingtone()
+        val number = call.details.handle?.schemeSpecificPart.orEmpty()
+        val prefs = getSharedPreferences("ringtone_preferences", MODE_PRIVATE)
+        val uri = contactRingtone(number)
+            ?: prefs.getString("custom_ringtone_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+            ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE)
+        val selected = uri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        ringtone = runCatching {
+            RingtoneManager.getRingtone(this, selected)?.apply {
+                audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                if (Build.VERSION.SDK_INT >= 28) isLooping = true
+                play()
+            }
+        }.getOrNull()
+    }
+
+    private fun stopIncomingRingtone() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+    }
+
+    private fun isDeviceLocked(): Boolean =
+        (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+
+    private var previousAudioRoute: Int? = null
+    fun beginRecordingAudioRoute() {
+        if (previousAudioRoute == null) previousAudioRoute = SmartCallState.audioRoute
+        setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+    }
+    fun restoreRecordingAudioRoute() {
+        previousAudioRoute?.let { route -> runCatching { setAudioRoute(route) } }
+        previousAudioRoute = null
     }
 
     private fun showIncomingCallNotification(call: Call) {
@@ -41,6 +91,7 @@ class SmartInCallService : InCallService() {
             }
             manager.createNotificationChannel(channel)
         }
+        val locked = isDeviceLocked()
         val fullScreen = PendingIntent.getActivity(
             this, 7101, Intent(this, InCallActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -56,8 +107,8 @@ class SmartInCallService : InCallService() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
+            .apply { if (locked) setFullScreenIntent(fullScreen, true) }
             .build()
         manager.notify(INCOMING_NOTIFICATION_ID, notification)
     }
@@ -82,14 +133,19 @@ class SmartInCallService : InCallService() {
         override fun onStateChanged(call: Call, state: Int) {
             SmartCallState.state = state
             if (state == Call.STATE_ACTIVE) {
+                stopIncomingRingtone()
                 clearIncomingCallNotification()
                 startCallRecording(call)
                 openInCallScreen()
             } else if (state == Call.STATE_DISCONNECTED) {
+                stopIncomingRingtone()
                 clearIncomingCallNotification()
                 runCatching { CallRecordingService.stop(this@SmartInCallService) }
+                restoreRecordingAudioRoute()
             } else if (state == Call.STATE_RINGING) {
+                startIncomingRingtone(call)
                 showIncomingCallNotification(call)
+                if (!isDeviceLocked()) openInCallScreen()
             } else if (state != Call.STATE_DISCONNECTED) openInCallScreen()
         }
     }
@@ -99,8 +155,11 @@ class SmartInCallService : InCallService() {
         SmartCallState.currentCall = call
         SmartCallState.state = call.state
         call.registerCallback(callback)
-        if (call.state == Call.STATE_RINGING) showIncomingCallNotification(call)
-        else openInCallScreen()
+        if (call.state == Call.STATE_RINGING) {
+            startIncomingRingtone(call)
+            showIncomingCallNotification(call)
+            if (!isDeviceLocked()) openInCallScreen()
+        } else openInCallScreen()
         if (call.state == Call.STATE_ACTIVE) startCallRecording(call)
     }
 
@@ -119,13 +178,16 @@ class SmartInCallService : InCallService() {
             SmartCallState.state = next?.state ?: Call.STATE_DISCONNECTED
         }
         if (SmartCallState.currentCall == null) {
+            stopIncomingRingtone()
             clearIncomingCallNotification()
             runCatching { CallRecordingService.stop(this) }
+            restoreRecordingAudioRoute()
         }
         super.onCallRemoved(call)
     }
 
     override fun onDestroy() {
+        stopIncomingRingtone()
         if (instance == this) instance = null
         super.onDestroy()
     }

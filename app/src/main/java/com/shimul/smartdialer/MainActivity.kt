@@ -71,26 +71,56 @@ class MainActivity : ComponentActivity() {
         val missing = requiredPermissions().filter { ContextCompat.checkSelfPermission(this,it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
+    private fun isDefaultDialer(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
+    } else {
+        getSystemService(TelecomManager::class.java).defaultDialerPackage == packageName
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { SmartDialerApp(onDefaultDialer={requestDefaultDialer()},onPermissions={requestMissingPermissions()}) }
         window.decorView.post { requestDefaultDialer() }
     }
-    private fun requestDefaultDialer() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val rm = getSystemService(RoleManager::class.java)
-            if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER))
-                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER), 41)
-            else requestMissingPermissions()
-        } else {
-            startActivity(Intent(Intent.ACTION_DIAL))
-            requestMissingPermissions()
+    private fun openDefaultAppsSettings() {
+        val intent = Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this,"Open Settings > Apps > Default apps > Phone app",Toast.LENGTH_LONG).show()
         }
     }
-    @Deprecated("Deprecated by Android; retained for the RoleManager result on supported API levels")
+    private fun requestDefaultDialer() {
+        if (isDefaultDialer()) {
+            requestMissingPermissions()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                runCatching {
+                    startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER), 41)
+                }.onFailure { openDefaultAppsSettings() }
+            } else {
+                openDefaultAppsSettings()
+                Toast.makeText(this,"Select Smart Dialer Pro under Settings > Default apps > Phone app. If it is not listed, restart the phone and try again.",Toast.LENGTH_LONG).show()
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                startActivityForResult(
+                    Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                        .putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName),
+                    41
+                )
+            }.onFailure { openDefaultAppsSettings() }
+        } else {
+            openDefaultAppsSettings()
+        }
+    }
+    @Deprecated("Deprecated by Android; retained for the system default-dialer result")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==41) requestMissingPermissions()
+        if(requestCode==41) {
+            if(isDefaultDialer()) requestMissingPermissions()
+            else Toast.makeText(this,"Smart Dialer Pro was not selected as the default phone app.",Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -335,14 +365,14 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             keys.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     row.forEach { key ->
-                        Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.weight(1f).height(82.dp),shape=RoundedCornerShape(48.dp),color=Color(0xFF0D0E11),contentColor=Color(0xFFF5F5F7)) {
-                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) { Text(key,fontSize=34.sp,fontWeight=FontWeight.Normal,lineHeight=36.sp); if(!letters[key].isNullOrEmpty()) Text(letters[key].orEmpty(),fontSize=15.sp,color=Color(0xFFA7A8B0),lineHeight=18.sp) }
+                        Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.weight(1f).height(78.dp),shape=RoundedCornerShape(48.dp),color=Color(0xFF0D0E11),contentColor=Color(0xFFF5F5F7)) {
+                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) { Text(key,fontSize=32.sp,fontWeight=FontWeight.Normal,lineHeight=34.sp); if(!letters[key].isNullOrEmpty()) Text(letters[key].orEmpty(),fontSize=14.sp,color=Color(0xFFA7A8B0),lineHeight=17.sp) }
                         }
                     }
                 }
             }
         }
-        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},enabled=number.isNotBlank(),modifier=Modifier.width(170.dp).height(74.dp).padding(top=2.dp),shape=RoundedCornerShape(40.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF79BD83),contentColor=Color(0xFF14241A),disabledContainerColor=Color(0xFF36563D),disabledContentColor=Color(0xFFB8E8C5))) { Icon(Icons.Default.Call,null,modifier=Modifier.size(27.dp)); Spacer(Modifier.width(12.dp)); Text("Call",fontSize=20.sp,fontWeight=FontWeight.Medium) }
+        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},enabled=number.isNotBlank(),modifier=Modifier.width(162.dp).height(70.dp).padding(top=2.dp),shape=RoundedCornerShape(40.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF79BD83),contentColor=Color(0xFF14241A),disabledContainerColor=Color(0xFF36563D),disabledContentColor=Color(0xFFB8E8C5))) { Icon(Icons.Default.Call,null,modifier=Modifier.size(26.dp)); Spacer(Modifier.width(12.dp)); Text("Call",fontSize=19.sp,fontWeight=FontWeight.Medium) }
         if(suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text("CONTACT MATCHES",color=Color(0xFF0A84FF),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
@@ -674,7 +704,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
         Text("Smart Dialer Pro",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("iOS-inspired dark appearance",color=fg);Text("Pure black, graphite surfaces and clean system typography",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
-        SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault();Toast.makeText(context,"Choose Smart Dialer Pro in the system dialog",Toast.LENGTH_SHORT).show()})
+        SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault()})
         SettingRow("Permissions","Contacts, call log, microphone and notification access",card,fg,onPermissions)
         var autoRecording by remember { mutableStateOf(context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).getBoolean("auto_recording_enabled",true)) }
         Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable {

@@ -444,14 +444,45 @@ private fun openGoogleContacts(context: Context) {
     }
 }
 private fun loadContacts(ctx:Context):List<ContactItem> {
-    val out=mutableListOf<ContactItem>()
-    val projection=arrayOf(ContactsContract.Data.CONTACT_ID,ContactsContract.Data.DISPLAY_NAME,ContactsContract.Data.DATA1,ContactsContract.Data.STARRED,ContactsContract.Data.MIMETYPE,ContactsContract.RawContacts.ACCOUNT_TYPE)
-    val selection=ContactsContract.Data.MIMETYPE+" = ? AND "+ContactsContract.RawContacts.ACCOUNT_TYPE+" = ?"
-    ctx.contentResolver.query(ContactsContract.Data.CONTENT_URI,projection,selection,arrayOf(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,"com.google"),ContactsContract.Data.DISPLAY_NAME+" ASC")?.use { c ->
-        val id=c.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID);val ni=c.getColumnIndexOrThrow(ContactsContract.Data.DISPLAY_NAME);val pi=c.getColumnIndexOrThrow(ContactsContract.Data.DATA1);val si=c.getColumnIndexOrThrow(ContactsContract.Data.STARRED)
-        while(c.moveToNext() && out.size<1200) { val phone=c.getString(pi)?: ""; if(phone.isNotBlank()) out.add(ContactItem(c.getLong(id),c.getString(ni)?: "Unknown",phone,c.getInt(si)==1)) }
+    val rawIds=mutableListOf<Long>()
+    val rawToContact=HashMap<Long,Long>()
+    ctx.contentResolver.query(
+        ContactsContract.RawContacts.CONTENT_URI,
+        arrayOf(ContactsContract.RawContacts._ID,ContactsContract.RawContacts.CONTACT_ID),
+        ContactsContract.RawContacts.ACCOUNT_TYPE+" = ? AND "+ContactsContract.RawContacts.DELETED+" = 0",
+        arrayOf("com.google"),null
+    )?.use { raw ->
+        val rawId=raw.getColumnIndexOrThrow(ContactsContract.RawContacts._ID)
+        val contactId=raw.getColumnIndexOrThrow(ContactsContract.RawContacts.CONTACT_ID)
+        while(raw.moveToNext() && rawIds.size<1500) {
+            val rid=raw.getLong(rawId)
+            rawIds.add(rid)
+            rawToContact[rid]=raw.getLong(contactId)
+        }
     }
-    return out.distinctBy{it.phone}
+    if(rawIds.isEmpty()) return emptyList()
+    val out=mutableListOf<ContactItem>()
+    rawIds.chunked(400).forEach { chunk ->
+        val placeholders=chunk.joinToString(",") { "?" }
+        val args=chunk.map { it.toString() }.toTypedArray()
+        val selection=ContactsContract.Data.RAW_CONTACT_ID+" IN ("+placeholders+") AND "+ContactsContract.Data.MIMETYPE+" = ?"
+        val queryArgs=args+arrayOf(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+        ctx.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data.RAW_CONTACT_ID,ContactsContract.Data.CONTACT_ID,ContactsContract.Data.DISPLAY_NAME,ContactsContract.Data.DATA1,ContactsContract.Data.STARRED),
+            selection,queryArgs,ContactsContract.Data.DISPLAY_NAME+" ASC"
+        )?.use { c ->
+            val id=c.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+            val ni=c.getColumnIndexOrThrow(ContactsContract.Data.DISPLAY_NAME)
+            val pi=c.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
+            val si=c.getColumnIndexOrThrow(ContactsContract.Data.STARRED)
+            while(c.moveToNext() && out.size<1200) {
+                val phone=c.getString(pi) ?: ""
+                if(phone.isNotBlank()) out.add(ContactItem(c.getLong(id),c.getString(ni) ?: "Unknown",phone,c.getInt(si)==1))
+            }
+        }
+    }
+    return out.distinctBy { it.phone }
 }
 
 private fun lookupCallerName(context:Context,number:String):String? {

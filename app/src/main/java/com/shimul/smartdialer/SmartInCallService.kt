@@ -1,6 +1,11 @@
 package com.shimul.smartdialer
 
 import android.content.Intent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
@@ -26,6 +31,41 @@ class SmartInCallService : InCallService() {
         runCatching { CallRecordingService.start(this, label) }
     }
 
+    private fun showIncomingCallNotification(call: Call) {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(INCOMING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Full-screen incoming call interface"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(channel)
+        }
+        val fullScreen = PendingIntent.getActivity(
+            this, 7101, Intent(this, InCallActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            ), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val number = call.details.handle?.schemeSpecificPart ?: "Unknown number"
+        val notification = NotificationCompat.Builder(this, INCOMING_CHANNEL)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle("Incoming call")
+            .setContentText(number)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreen, true)
+            .setContentIntent(fullScreen)
+            .build()
+        manager.notify(INCOMING_NOTIFICATION_ID, notification)
+    }
+
+    private fun clearIncomingCallNotification() {
+        getSystemService(NotificationManager::class.java).cancel(INCOMING_NOTIFICATION_ID)
+    }
+
     private fun openInCallScreen() {
         runCatching {
             startActivity(
@@ -41,9 +81,16 @@ class SmartInCallService : InCallService() {
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
             SmartCallState.state = state
-            if (state == Call.STATE_ACTIVE) startCallRecording(call)
-            else if (state == Call.STATE_DISCONNECTED) runCatching { CallRecordingService.stop(this@SmartInCallService) }
-            if (state != Call.STATE_DISCONNECTED) openInCallScreen()
+            if (state == Call.STATE_ACTIVE) {
+                clearIncomingCallNotification()
+                startCallRecording(call)
+                openInCallScreen()
+            } else if (state == Call.STATE_DISCONNECTED) {
+                clearIncomingCallNotification()
+                runCatching { CallRecordingService.stop(this@SmartInCallService) }
+            } else if (state == Call.STATE_RINGING) {
+                showIncomingCallNotification(call)
+            } else if (state != Call.STATE_DISCONNECTED) openInCallScreen()
         }
     }
 
@@ -52,7 +99,8 @@ class SmartInCallService : InCallService() {
         SmartCallState.currentCall = call
         SmartCallState.state = call.state
         call.registerCallback(callback)
-        openInCallScreen()
+        if (call.state == Call.STATE_RINGING) showIncomingCallNotification(call)
+        else openInCallScreen()
         if (call.state == Call.STATE_ACTIVE) startCallRecording(call)
     }
 
@@ -70,7 +118,10 @@ class SmartInCallService : InCallService() {
             SmartCallState.currentCall = next
             SmartCallState.state = next?.state ?: Call.STATE_DISCONNECTED
         }
-        if (SmartCallState.currentCall == null) runCatching { CallRecordingService.stop(this) }
+        if (SmartCallState.currentCall == null) {
+            clearIncomingCallNotification()
+            runCatching { CallRecordingService.stop(this) }
+        }
         super.onCallRemoved(call)
     }
 
@@ -80,6 +131,8 @@ class SmartInCallService : InCallService() {
     }
 
     companion object {
+        private const val INCOMING_CHANNEL = "incoming_calls_fullscreen"
+        private const val INCOMING_NOTIFICATION_ID = 7101
         @Volatile var instance: SmartInCallService? = null
             private set
     }

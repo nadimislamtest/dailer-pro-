@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.media.MediaPlayer
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -27,6 +28,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -48,6 +50,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -130,7 +134,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Recents("Recents"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
-private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
+private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean, val photoUri: String?)
 private data class CallItem(val id: Long, val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
 private data class AudioItem(val name: String, val file: File, val date: Long, val duration: Long)
 private data class CallGroup(val number: String, val name: String, val calls: List<CallItem>)
@@ -455,11 +459,29 @@ private fun openGoogleContacts(context: Context) {
     else LazyRow(horizontalArrangement=Arrangement.spacedBy(18.dp),contentPadding=PaddingValues(vertical=6.dp)) {
         items(favorites) { contact ->
             Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(70.dp).clickable{openContactInGoogleOrSystem(ctx,contact.id)}) {
-                Box(Modifier.size(58.dp).background(Color(0xFF3A3A3C),CircleShape),contentAlignment=Alignment.Center){Text(contact.name.take(1).uppercase(),color=fg,fontSize=23.sp,fontWeight=FontWeight.Medium)}
+                ContactAvatar(contact,58,fg)
                 Text(contact.name,color=fg,fontSize=11.sp,maxLines=1)
             }
         }
         item { Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(70.dp).clickable{openGoogleContacts(ctx)}) { Box(Modifier.size(58.dp).background(card,CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.PersonAdd,null,tint=fg)};Text("Add",color=fg,fontSize=11.sp) } }
+    }
+}
+
+@Composable private fun ContactAvatar(contact:ContactItem,size:Int,fg:Color) {
+    val context=LocalContext.current
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue=null,contact.photoUri) {
+        value=if(contact.photoUri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(Uri.parse(contact.photoUri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
+    }
+    if(bitmap!=null) {
+        Image(bitmap=bitmap!!,contentDescription=contact.name,modifier=Modifier.size(size.dp).background(Color(0xFF3A3A3C),RoundedCornerShape(14.dp)),contentScale=ContentScale.Crop)
+    } else {
+        Box(Modifier.size(size.dp).background(Color(0xFF3A3A3C),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
+            Text(contact.name.trim().take(1).uppercase().ifBlank{"?"},color=fg,fontSize=(size*0.42f).sp,fontWeight=FontWeight.Medium)
+        }
     }
 }
 
@@ -486,7 +508,7 @@ private fun openGoogleContacts(context: Context) {
         else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=14.dp)) {
             items(contacts.filter{it.name.contains(searchText,true)||it.phone.contains(searchText)}) { c ->
                 Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).clickable { openContactInGoogleOrSystem(ctx,c.id) }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).background(Color(0xFF3A3A3C),CircleShape),contentAlignment=Alignment.Center){Text(c.name.take(1).uppercase(),color=Color.White)}
+                    ContactAvatar(c,52,fg)
                     Column(Modifier.padding(start=12.dp).weight(1f)){Text(c.name,color=fg,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text(c.phone,color=fg.copy(alpha=.65f),fontSize=12.sp)}
                     if(c.starred) Icon(Icons.Default.Star,null,tint=Color(0xFFFFD60A))
                     IconButton(onClick={onCall(c.phone)}){Icon(Icons.Default.Call,"Call",tint=Color(0xFF30D158))}
@@ -496,24 +518,19 @@ private fun openGoogleContacts(context: Context) {
     }
 }
 private fun loadContacts(ctx:Context):List<ContactItem> {
+    // Read only Google-account raw contacts; SIM/device-only contacts stay excluded.
     val rawIds=mutableListOf<Long>()
-    val rawToContact=HashMap<Long,Long>()
     ctx.contentResolver.query(
         ContactsContract.RawContacts.CONTENT_URI,
-        arrayOf(ContactsContract.RawContacts._ID,ContactsContract.RawContacts.CONTACT_ID),
+        arrayOf(ContactsContract.RawContacts._ID),
         ContactsContract.RawContacts.ACCOUNT_TYPE+" = ? AND "+ContactsContract.RawContacts.DELETED+" = 0",
         arrayOf("com.google"),null
     )?.use { raw ->
         val rawId=raw.getColumnIndexOrThrow(ContactsContract.RawContacts._ID)
-        val contactId=raw.getColumnIndexOrThrow(ContactsContract.RawContacts.CONTACT_ID)
-        while(raw.moveToNext() && rawIds.size<1500) {
-            val rid=raw.getLong(rawId)
-            rawIds.add(rid)
-            rawToContact[rid]=raw.getLong(contactId)
-        }
+        while(raw.moveToNext() && rawIds.size<3000) rawIds.add(raw.getLong(rawId))
     }
     if(rawIds.isEmpty()) return emptyList()
-    val out=mutableListOf<ContactItem>()
+    val out=linkedMapOf<Long,ContactItem>()
     rawIds.chunked(400).forEach { chunk ->
         val placeholders=chunk.joinToString(",") { "?" }
         val args=chunk.map { it.toString() }.toTypedArray()
@@ -521,20 +538,24 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
         val queryArgs=args+arrayOf(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
         ctx.contentResolver.query(
             ContactsContract.Data.CONTENT_URI,
-            arrayOf(ContactsContract.Data.RAW_CONTACT_ID,ContactsContract.Data.CONTACT_ID,ContactsContract.Data.DISPLAY_NAME,ContactsContract.Data.DATA1,ContactsContract.Data.STARRED),
-            selection,queryArgs,ContactsContract.Data.DISPLAY_NAME+" ASC"
+            arrayOf(ContactsContract.Data.CONTACT_ID,ContactsContract.Data.DISPLAY_NAME,ContactsContract.Data.DATA1,ContactsContract.Data.STARRED,ContactsContract.Data.PHOTO_URI),
+            selection,queryArgs,ContactsContract.Data.DISPLAY_NAME+" COLLATE LOCALIZED ASC"
         )?.use { c ->
             val id=c.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
             val ni=c.getColumnIndexOrThrow(ContactsContract.Data.DISPLAY_NAME)
             val pi=c.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
             val si=c.getColumnIndexOrThrow(ContactsContract.Data.STARRED)
-            while(c.moveToNext() && out.size<1200) {
+            val photo=c.getColumnIndex(ContactsContract.Data.PHOTO_URI)
+            while(c.moveToNext() && out.size<2000) {
                 val phone=c.getString(pi) ?: ""
-                if(phone.isNotBlank()) out.add(ContactItem(c.getLong(id),c.getString(ni) ?: "Unknown",phone,c.getInt(si)==1))
+                val contactId=c.getLong(id)
+                if(phone.isNotBlank() && !out.containsKey(contactId)) {
+                    out[contactId]=ContactItem(contactId,c.getString(ni) ?: "Unknown",phone,c.getInt(si)==1,if(photo>=0)c.getString(photo) else null)
+                }
             }
         }
     }
-    return out.distinctBy { it.phone }
+    return out.values.toList()
 }
 
 @OptIn(ExperimentalFoundationApi::class)

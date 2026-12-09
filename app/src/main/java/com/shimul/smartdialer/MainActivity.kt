@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
@@ -712,6 +713,13 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
     var showLanguage by remember { mutableStateOf(false) }
     var showSounds by remember { mutableStateOf(false) }
     var showCallTheme by remember { mutableStateOf(false) }
+    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (result.resultCode == android.app.Activity.RESULT_OK && picked != null) {
+            context.getSharedPreferences("ringtone_preferences",Context.MODE_PRIVATE).edit().putString("custom_ringtone_uri",picked.toString()).apply()
+            Toast.makeText(context,"Custom incoming ringtone saved",Toast.LENGTH_SHORT).show()
+        }
+    }
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
@@ -725,9 +733,20 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Display options","Choose accent color and interface density",card,fg,{showDisplay=true})
         SettingRow("In-call appearance","Neon Liquid Glass or Pure AMOLED",card,fg,{showCallTheme=true})
         SettingRow("Incoming call gesture","Swipe left to reject or right to answer while ringing",card,fg,{showGestureInfo=true})
+        SettingRow("Incoming ringtone","Choose a custom ringtone; Google contact ringtones take priority",card,fg,{
+            val existing=context.getSharedPreferences("ringtone_preferences",Context.MODE_PRIVATE).getString("custom_ringtone_uri",null)?.let(Uri::parse)
+            val intent=Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_RINGTONE)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE,"Choose incoming call ringtone")
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT,true)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,false)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,existing)
+            }
+            ringtonePicker.launch(intent)
+        })
         SettingRow("Sounds and vibration","Dialpad tones and haptic feedback",card,fg,{showSounds=true})
         SettingRow("Voicemail","Carrier-managed voicemail settings",card,fg,{infoTitle="Voicemail";infoMessage="Voicemail number and setup are supplied by your mobile carrier. This screen explains the setting; Android or your carrier may provide the actual voicemail configuration."})
-        SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
+        SettingRow("Contact ringtones","Set a different ringtone for each person in Google Contacts",card,fg,{openGoogleContacts(context)})
         Text("Smart Dialer Pro",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("iOS-inspired dark appearance",color=fg);Text("Pure black, graphite surfaces and clean system typography",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
         SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault()})

@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 
 /** Android Telecom entry point for the selected default dialer. */
 class SmartInCallService : InCallService() {
+    override fun onCreate() { super.onCreate(); SmartCallState.service = this }
+    override fun onDestroy() { SmartCallState.service = null; super.onDestroy() }
     private fun recordingEnabled(): Boolean =
         getSharedPreferences("recording_preferences", MODE_PRIVATE).getBoolean("auto_recording_enabled", true)
 
@@ -52,4 +54,5 @@ class SmartInCallService : InCallService() {
 object SmartCallState {
     var currentCall by mutableStateOf<Call?>(null)
     var state by mutableIntStateOf(Call.STATE_DISCONNECTED)
+    var service: SmartInCallService? = null
 }

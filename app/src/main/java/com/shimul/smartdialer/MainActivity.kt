@@ -495,8 +495,13 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
  var loading by remember { mutableStateOf(false) }
  var failed by remember { mutableStateOf(false) }
  var timeline by remember { mutableStateOf<CallGroup?>(null) }
+ var timelineLoading by remember { mutableStateOf(false) }
  val readPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)reload++}
  val writePermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(!it)Toast.makeText(ctx,"Call-log deletion may require the default Phone role.",Toast.LENGTH_LONG).show()}
+ LaunchedEffect(timeline?.number) {
+  val selected=timeline
+  if(selected!=null){timelineLoading=true;val full=withContext(Dispatchers.IO){runCatching{loadCallTimeline(ctx,selected.number)}.getOrDefault(selected.calls)};timeline=selected.copy(calls=full);timelineLoading=false}
+ }
  LaunchedEffect(allowed,refresh,reload) {
   if(allowed){loading=true;val result=withContext(Dispatchers.IO){runCatching{loadCalls(ctx)}};calls=result.getOrDefault(emptyList());failed=result.isFailure;loading=false}
   else{calls=emptyList();failed=false}
@@ -567,6 +572,15 @@ private fun loadCalls(ctx:Context):List<CallItem>{
  ctx.contentResolver.query(uri,arrayOf(CallLog.Calls._ID,CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use{c->
   val id=c.getColumnIndexOrThrow(CallLog.Calls._ID);val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
   while(c.moveToNext()&&out.size<300){val phone=c.getString(p)?:"";out.add(CallItem(c.getLong(id),c.getString(n)?.takeIf{it.isNotBlank()}?:phone.ifBlank{"Unknown"},phone,c.getInt(t),c.getLong(d),c.getLong(du)))}
+ }
+ return out
+}
+
+private fun loadCallTimeline(ctx:Context,number:String):List<CallItem>{
+ val out=mutableListOf<CallItem>()
+ ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls._ID,CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),CallLog.Calls.NUMBER+" = ?",arrayOf(number),CallLog.Calls.DATE+" DESC")?.use{c->
+  val id=c.getColumnIndexOrThrow(CallLog.Calls._ID);val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+  while(c.moveToNext()){val phone=c.getString(p)?:"";out.add(CallItem(c.getLong(id),c.getString(n)?.takeIf{it.isNotBlank()}?:phone.ifBlank{"Unknown"},phone,c.getInt(t),c.getLong(d),c.getLong(du)))}
  }
  return out
 }

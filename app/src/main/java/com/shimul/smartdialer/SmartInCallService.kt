@@ -101,7 +101,6 @@ class SmartInCallService : InCallService() {
             }
             manager.createNotificationChannel(channel)
         }
-        val locked = isDeviceLocked()
         val fullScreen = PendingIntent.getActivity(
             this, 7101, Intent(this, InCallActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -118,7 +117,7 @@ class SmartInCallService : InCallService() {
             .setOngoing(true)
             .setAutoCancel(false)
             .setContentIntent(fullScreen)
-            .apply { if (locked) setFullScreenIntent(fullScreen, true) }
+            .setFullScreenIntent(fullScreen, true)
             .build()
         manager.notify(INCOMING_NOTIFICATION_ID, notification)
     }

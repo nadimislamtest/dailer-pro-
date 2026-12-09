@@ -514,8 +514,8 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
  }
  fun deleteGroup(group:CallGroup){
   if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.WRITE_CALL_LOG)!=PackageManager.PERMISSION_GRANTED){writePermission.launch(Manifest.permission.WRITE_CALL_LOG);Toast.makeText(ctx,"Android may require Smart Dialer Pro to be the default Phone app.",Toast.LENGTH_LONG).show();return}
-  val result=runCatching{group.calls.forEach{c->ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI,CallLog.Calls._ID + " = ?",arrayOf(c.id.toString()))}}
-  if(result.isSuccess){val ids=group.calls.map{it.id}.toSet();calls=calls.filterNot{it.id in ids};Toast.makeText(ctx,"Call records deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(ctx,"Android did not allow deleting these records",Toast.LENGTH_LONG).show()
+  val result=runCatching{ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI,CallLog.Calls.NUMBER + " = ?",arrayOf(group.number))}
+  if(result.isSuccess){calls=calls.filterNot{it.number==group.number};Toast.makeText(ctx,"Call records deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(ctx,"Android did not allow deleting these records",Toast.LENGTH_LONG).show()
  }
  if(!allowed){
   Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)){

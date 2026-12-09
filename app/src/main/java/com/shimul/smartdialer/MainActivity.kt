@@ -23,6 +23,7 @@ import android.widget.Toast
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,6 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,7 +129,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
+private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Recents("Recents"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
 private data class CallItem(val id: Long, val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
 private data class AudioItem(val name: String, val file: File, val date: Long, val duration: Long)
@@ -143,6 +147,18 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
     var dark by remember { mutableStateOf(true) }
     var refresh by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    BackHandler(enabled = page != Page.Home || (page == Page.Keypad && number.isNotEmpty())) {
+        if (page == Page.Keypad && number.isNotEmpty()) number = ""
+        else page = Page.Home
+    }
     var featureRefresh by remember { mutableIntStateOf(0) }
     val ctx = LocalContext.current
     val isBangla = remember(featureRefresh) { ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("language","en")=="bn" }
@@ -223,8 +239,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             bottomBar={ NavigationBar(containerColor=card) {
                 NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text(if(isBangla) "হোম" else "Home")})
                 NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text(if(isBangla) "কিপ্যাড" else "Keypad")})
+                NavigationBarItem(selected=page==Page.Recents,onClick={page=Page.Recents;refresh++},icon={Icon(Icons.Default.History,"Recents")},label={Text("Recents")})
                 NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text(if(isBangla) "কন্টাক্ট" else "Contacts")})
-                NavigationBarItem(selected=page==Page.Recordings,onClick={page=Page.Recordings},icon={Icon(Icons.Default.LibraryMusic,"Recordings")},label={Text("Recordings")})
+                NavigationBarItem(selected=page==Page.Settings,onClick={page=Page.Settings},icon={Icon(Icons.Default.Settings,"Settings")},label={Text("Settings")})
             }}
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
@@ -249,7 +266,11 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                         }
                     }
-                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall,{preferredPhoneAccount=it}) }
+                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f).statusBarsPadding()) { DialerPanel(number,{number=it},card,fg,requestCall,{preferredPhoneAccount=it}) }
+                    Page.Recents -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Text("Recents",color=fg,fontSize=26.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(vertical=14.dp))
+                        RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
+                    }
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
@@ -261,10 +282,14 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             SimSelectionDialog(numberToCall, preferredPhoneAccount, onDismiss={pendingCall=null}, onSelected={ handle ->
                 pendingCall=null
                 val permitted=ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED
-                val intent=Intent(if(permitted) Intent.ACTION_CALL else Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(numberToCall)))
-                if(handle!=null) intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,handle)
-                runCatching { ctx.startActivity(intent) }.onFailure { Toast.makeText(ctx,"Unable to start call",Toast.LENGTH_LONG).show() }
-                if(!permitted) Toast.makeText(ctx,"Call permission missing — opened dialer instead",Toast.LENGTH_SHORT).show()
+                if(permitted) {
+                    val extras=Bundle().apply { if(handle!=null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,handle) }
+                    runCatching { ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel",numberToCall,null),extras) }
+                        .onFailure { Toast.makeText(ctx,"Unable to place call. Check the default Phone app and permissions.",Toast.LENGTH_LONG).show() }
+                } else {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",numberToCall,null))) }
+                        .onFailure { Toast.makeText(ctx,"Call permission is required to place calls.",Toast.LENGTH_LONG).show() }
+                }
             })
         }
     }
@@ -348,7 +373,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     LaunchedEffect(contactsAllowed) { dialerContacts=if(contactsAllowed) withContext(Dispatchers.IO) { loadContacts(ctx) } else emptyList() }
     val indexedContacts=remember(dialerContacts) { dialerContacts.map { contact -> Triple(contact,contact.phone.filter { it.isDigit() },t9Encode(contact.name)) } }
     val suggestions=remember(digits,indexedContacts) { if(digits.isBlank()) emptyList() else indexedContacts.asSequence().filter { (_,phoneDigits,t9) -> phoneDigits.contains(digits) || t9.startsWith(digits) }.map { it.first }.distinctBy { it.id }.take(5).toList() }
-    Column(Modifier.fillMaxWidth().padding(top=4.dp,bottom=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().padding(top=4.dp,bottom=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Box {
             Surface(onClick={showSimMenu=true},shape=RoundedCornerShape(18.dp),color=card,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF55565C))) {
                 Row(Modifier.padding(horizontal=18.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -361,6 +386,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 else simOptions.forEachIndexed { index,option -> DropdownMenuItem(text={Column { Text(option.first); Text(option.second,fontSize=11.sp,color=Color.Gray) }},onClick={selectedSim=index;onSimSelected(option.third);showSimMenu=false}) }
             }
         }
+        Spacer(Modifier.weight(0.58f))
         Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(number.ifBlank { "" }.let { if(it.isBlank()) "" else (PhoneNumberUtils.formatNumber(it,Locale.getDefault().country) ?: it) },modifier=Modifier.weight(1f),color=fg,fontSize=30.sp,fontWeight=FontWeight.Normal,maxLines=1)
             IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},modifier=Modifier.size(48.dp).combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},onLongClick={onNumber("")})) { Icon(Icons.Default.Backspace,"Delete last digit; long press to clear",tint=Color(0xFF8E8E93),modifier=Modifier.size(28.dp)) }

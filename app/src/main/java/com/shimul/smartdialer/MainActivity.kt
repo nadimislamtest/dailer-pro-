@@ -18,6 +18,7 @@ import android.telecom.TelecomManager
 import android.telecom.PhoneAccountHandle
 import android.telephony.PhoneNumberUtils
 import android.widget.Toast
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -265,6 +267,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
     val ctx=LocalContext.current
+    val keypadView=LocalView.current
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp,bottom=8.dp)
             .background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp,vertical=12.dp),
@@ -297,7 +300,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         keys.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                 row.forEach { key ->
-                    Surface(onClick={onNumber(number+key)},modifier=Modifier.padding(vertical=3.dp).size(62.dp),
+                    Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.padding(vertical=3.dp).size(62.dp),
                         shape=CircleShape,color=if(key=="0") Color(0xFF3A3A3C) else Color(0xFF2C2C2E),
                         contentColor=Color(0xFFF5F5F7),tonalElevation=1.dp) {
                         Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {

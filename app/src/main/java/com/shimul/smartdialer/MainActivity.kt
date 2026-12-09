@@ -99,7 +99,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val accentColor = remember(featureRefresh) { when(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("accent","cyan")) { "violet" -> Color(0xFFB69CFF); "green" -> Color(0xFF59D6A0); "orange" -> Color(0xFFFFB36B); else -> Color(0xFF66D9FF) } }
     var showDialer by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
-    var showCallingCard by remember { mutableStateOf(true) }
+    var showCallingCard by remember { mutableStateOf(false) }
     var showCardEditor by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
     val requestCall: (String) -> Unit = { raw ->
@@ -111,8 +111,8 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             pendingCall=normalized
         }
     }
-    val bg = if (dark) Color(0xFF080D18) else Color(0xFFF4F7FC)
-    val card = if (dark) Color(0xFF141E30) else Color.White
+    val bg = if (dark) Color(0xFF080A13) else Color(0xFFF4F6FB)
+    val card = if (dark) Color(0xFF171B2E) else Color.White
     val fg = if (dark) Color(0xFFF4F7FF) else Color(0xFF172033)
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=accentColor, background=bg, surface=card) else lightColorScheme(primary=accentColor)) {
         Scaffold(containerColor=bg, topBar={
@@ -178,6 +178,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 ActiveCallPanel(fg,card)
                 when(page) {
                     Page.Home -> {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                         if(showCallingCard) Column(Modifier.fillMaxWidth().padding(top=14.dp,bottom=14.dp).background(card,RoundedCornerShape(24.dp)).padding(18.dp)) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Icon(Icons.Default.Badge,null,tint=Color(0xFFB9C5F2),modifier=Modifier.size(48.dp))
@@ -193,8 +194,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         FavoriteStrip(card,fg,refresh,requestCall)
                         Text("Today",color=Color(0xFFB9C5F2),fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
+                        }
                     }
-                    Page.Keypad -> DialerPanel(number,{number=it},card,fg,requestCall)
+                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall) }
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
@@ -262,28 +264,30 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     Column(
-        Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp)
-            .background(card,RoundedCornerShape(30.dp)).padding(horizontal=16.dp,vertical=18.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp,bottom=8.dp)
+            .background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp,vertical=12.dp),
         horizontalAlignment=Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Keypad",color=fg,fontSize=23.sp,fontWeight=FontWeight.Bold)
-                Text("Enter a phone number",color=fg.copy(alpha=.58f),fontSize=12.sp)
+                Text("Keypad",color=fg,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                Text("Enter a phone number",color=fg.copy(alpha=.58f),fontSize=11.sp)
             }
             Surface(shape=CircleShape,color=Color(0xFF19394C)) {
-                Icon(Icons.Default.Dialpad,null,tint=Color(0xFF65D9FF),modifier=Modifier.padding(11.dp).size(22.dp))
+                Icon(Icons.Default.Dialpad,null,tint=Color(0xFF65D9FF),modifier=Modifier.padding(10.dp).size(20.dp))
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top=18.dp,bottom=18.dp)
-                .background(if(fg==Color.White || fg==Color(0xFFF4F7FF)) Color(0xFF0B1423) else Color(0xFFF0F5FA),RoundedCornerShape(20.dp))
-                .padding(start=16.dp,end=8.dp,top=8.dp,bottom=8.dp),
+            Modifier.fillMaxWidth().padding(top=12.dp,bottom=10.dp)
+                .background(if(fg==Color.White || fg==Color(0xFFF4F7FF)) Color(0xFF0B1220) else Color(0xFFF0F5FA),RoundedCornerShape(18.dp))
+                .padding(start=14.dp,end=6.dp,top=5.dp,bottom=5.dp),
             verticalAlignment=Alignment.CenterVertically
         ) {
-            Text(number.ifBlank { "Enter number" }.let { if(number.isBlank()) it else (PhoneNumberUtils.formatNumber(number,Locale.getDefault().country) ?: number) },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
-            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, onLongClick={onNumber("")}).size(48.dp)) {
-                Icon(Icons.Default.Backspace,"Delete last digit",tint=Color(0xFF65D9FF))
+            Text(number.ifBlank { "Enter number" }.let { if(number.isBlank()) it else (PhoneNumberUtils.formatNumber(number,Locale.getDefault().country) ?: number) },
+                modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=21.sp,fontWeight=FontWeight.Medium,maxLines=1)
+            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},
+                modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},onLongClick={onNumber("")}).size(42.dp)) {
+                Icon(Icons.Default.Backspace,"Delete last digit; long press to clear",tint=Color(0xFF65D9FF))
             }
         }
         val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
@@ -291,87 +295,89 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         keys.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                 row.forEach { key ->
-                    Surface(
-                        onClick={onNumber(number+key)},
-                        modifier=Modifier.padding(vertical=5.dp).size(76.dp),
-                        shape=CircleShape,
-                        color=if(key=="0") Color(0xFF1C3044) else Color(0xFF1B293B),
-                        contentColor=Color(0xFFF4F7FF),
-                        tonalElevation=3.dp,
-                        shadowElevation=2.dp
-                    ) {
+                    Surface(onClick={onNumber(number+key)},modifier=Modifier.padding(vertical=3.dp).size(62.dp),
+                        shape=CircleShape,color=if(key=="0") Color(0xFF1D3044) else Color(0xFF202A40),
+                        contentColor=Color(0xFFF4F7FF),tonalElevation=1.dp) {
                         Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                            Text(key,fontSize=26.sp,fontWeight=FontWeight.Medium)
-                            Text(letters[key] ?: "",fontSize=9.sp,color=Color(0xFF8FA7BC),letterSpacing=1.sp)
+                            Text(key,fontSize=23.sp,fontWeight=FontWeight.Medium)
+                            Text(letters[key] ?: "",fontSize=8.sp,color=Color(0xFF9AA9BE),letterSpacing=1.sp)
                         }
                     }
                 }
             }
         }
+        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
+            enabled=number.isNotBlank(),modifier=Modifier.fillMaxWidth(.72f).padding(top=8.dp).height(50.dp),
+            shape=CircleShape,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16A66A),contentColor=Color.White,disabledContainerColor=Color(0xFF244538),disabledContentColor=Color(0xFFB8C8BF))) {
+            Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+        }
         val digits=number.filter { it.isDigit() }
         val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
-        val suggestions= remember(digits,contactsAllowed) {
-            if(digits.isBlank() || !contactsAllowed) emptyList()
-            else loadContacts(ctx).filter { contact ->
+        val suggestions=remember(digits,contactsAllowed) {
+            if(digits.isBlank() || !contactsAllowed) emptyList() else loadContacts(ctx).filter { contact ->
                 contact.phone.filter { it.isDigit() }.contains(digits) || t9Encode(contact.name).startsWith(digits)
             }.distinctBy { it.id }.take(5)
         }
         if(suggestions.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text("CONTACT MATCHES",color=Color(0xFF65D9FF),fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+            Column(Modifier.fillMaxWidth().padding(top=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text("CONTACT MATCHES",color=Color(0xFF65D9FF),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
                 suggestions.forEach { match ->
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF203248),RoundedCornerShape(14.dp)).clickable { onNumber(match.phone) }.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.size(34.dp).background(Color(0xFF31536A),CircleShape),contentAlignment=Alignment.Center) {
-                            Text(match.name.take(1).uppercase(),color=Color.White,fontWeight=FontWeight.Bold)
-                        }
-                        Column(Modifier.weight(1f).padding(start=10.dp)) {
-                            Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=1)
-                            Text(match.phone,color=Color(0xFFB9C8D7),fontSize=12.sp)
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF203248),RoundedCornerShape(12.dp)).clickable { onNumber(match.phone) }.padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(30.dp).background(Color(0xFF31536A),CircleShape),contentAlignment=Alignment.Center) { Text(match.name.take(1).uppercase(),color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp) }
+                        Column(Modifier.weight(1f).padding(start=9.dp)) {
+                            Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1)
+                            Text(match.phone,color=Color(0xFFB9C8D7),fontSize=11.sp)
                         }
                         Icon(Icons.Default.Call,null,tint=Color(0xFF65D9FF))
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
-                Icon(Icons.Default.Clear,null); Text("Clear",fontSize=12.sp)
+        Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.Clear,null); Text("Clear",fontSize=11.sp)
             }
             OutlinedButton(onClick={
                 val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() || it=='+' || it=='*' || it=='#' }.orEmpty()
                 if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()
-            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
-                Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=12.sp)
+            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=11.sp)
             }
-            Button(
-                onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
-                modifier=Modifier.weight(1.45f).height(52.dp),
-                shape=CircleShape,
-                colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16A66A),contentColor=Color.White)
-            ) { Icon(Icons.Default.Call,null); Text("Call",fontWeight=FontWeight.SemiBold) }
         }
-        if(number.isNotBlank()) {
-            OutlinedButton(onClick={
-                runCatching {
-                    ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
-                        .setType(ContactsContract.Contacts.CONTENT_TYPE)
-                        .putExtra(ContactsContract.Intents.Insert.PHONE,number))
-                }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() }
-            },modifier=Modifier.fillMaxWidth().padding(top=8.dp),shape=RoundedCornerShape(16.dp)) {
-                Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts")
-            }
+        if(number.isNotBlank()) OutlinedButton(onClick={
+            runCatching {
+                ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                    .setType(ContactsContract.Contacts.CONTENT_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,number))
+            }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() }
+        },modifier=Modifier.fillMaxWidth().padding(top=6.dp),shape=RoundedCornerShape(14.dp)) {
+            Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts",fontSize=12.sp)
         }
     }
 }
-
 private fun openContactInGoogleOrSystem(context: Context, contactId: Long) {
-    val uri=Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,contactId.toString())
-    val google=Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.contacts")
-    try { context.startActivity(google) }
-    catch (_: Exception) {
-        try { context.startActivity(Intent(Intent.ACTION_VIEW,uri)) }
-        catch (_: Exception) { Toast.makeText(context,"No Contacts app is available",Toast.LENGTH_LONG).show() }
+    val contactUri = runCatching {
+        context.contentResolver.query(
+            ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId),
+            arrayOf(ContactsContract.Contacts.LOOKUP_KEY), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val lookup = cursor.getString(0)
+                ContactsContract.Contacts.getLookupUri(contactId, lookup)
+            } else null
+        }
+    }.getOrNull() ?: ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+    val googleIntent = Intent(Intent.ACTION_VIEW, contactUri)
+        .setPackage("com.google.android.contacts")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(googleIntent)
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, contactUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "No compatible Contacts app is available", Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -433,15 +439,30 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
 @Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,filter:String,onNumber:(String)->Unit,onCall:(String)->Unit) {
     val ctx=LocalContext.current
     val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
-    val calls= remember(refresh,allowed) { if(allowed) loadCalls(ctx) else emptyList() }
-    if(!allowed) Text("Allow call-log access to see recent calls.",color=fg.copy(alpha=.7f))
-    else if(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=12.dp))
-    else LazyColumn(modifier=Modifier.heightIn(max=190.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        items(calls.filter { c -> when(filter) { "Missed" -> c.type==CallLog.Calls.MISSED_TYPE; "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE; "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE; "Non-spam" -> !isLocallyReportedSpam(ctx,c.number); else -> true } }) { c ->
-            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(13.dp)).clickable{onNumber(c.number)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(when(c.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF))
-                Column(Modifier.weight(1f).padding(start=10.dp)){Text(c.name,color=fg,fontWeight=FontWeight.Medium);Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),fontSize=11.sp,color=fg.copy(alpha=.65f))}
-                IconButton(onClick={onCall(c.number)}){Icon(Icons.Default.Call,"Call back",tint=Color(0xFF55C8EF))}
+    val calls=remember(refresh,allowed) { if(allowed) loadCalls(ctx) else emptyList() }
+    val filtered=calls.filter { c -> when(filter) {
+        "Missed" -> c.type==CallLog.Calls.MISSED_TYPE
+        "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE
+        "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE
+        "Non-spam" -> !isLocallyReportedSpam(ctx,c.number)
+        else -> true
+    } }
+    if(!allowed) Text("Allow call-log access to see recent calls.",color=fg.copy(alpha=.7f),fontSize=12.sp)
+    else if(filtered.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=10.dp),fontSize=12.sp)
+    else Column(verticalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth().padding(bottom=12.dp)) {
+        filtered.take(50).forEach { c ->
+            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(14.dp)).clickable { onNumber(c.number) }.padding(horizontal=10.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+                Icon(when(c.type) {
+                    CallLog.Calls.INCOMING_TYPE -> Icons.Default.CallReceived
+                    CallLog.Calls.MISSED_TYPE -> Icons.Default.CallMissed
+                    else -> Icons.Default.CallMade
+                },null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF7777) else Color(0xFF55C8EF),modifier=Modifier.size(21.dp))
+                Column(Modifier.weight(1f).padding(start=9.dp)) {
+                    Text(c.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1)
+                    Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),
+                        fontSize=10.sp,color=fg.copy(alpha=.65f),maxLines=1)
+                }
+                IconButton(onClick={onCall(c.number)}) { Icon(Icons.Default.Call,"Call back",tint=Color(0xFF55C8EF),modifier=Modifier.size(20.dp)) }
             }
         }
     }

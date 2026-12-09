@@ -24,7 +24,6 @@ class CallRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var active = false
-    private var startedAtMillis = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -47,8 +46,6 @@ class CallRecordingService : Service() {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
         val file = File(folder, "${safeLabel}_$stamp.m4a")
-        // VOICE_CALL is attempted only as an OEM/platform-authorized source.
-        // Never fall back to ambient microphone capture and mislabel it as a call recording.
         val sources = listOf(MediaRecorder.AudioSource.MIC)
         for (source in sources) {
             val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
@@ -63,7 +60,6 @@ class CallRecordingService : Service() {
                 candidate.start()
                 recorder = candidate
                 outputFile = file
-                startedAtMillis = System.currentTimeMillis()
                 active = true
                 RecordingUiState.isRecording = true
                 RecordingUiState.status = null
@@ -108,12 +104,6 @@ class CallRecordingService : Service() {
         stopSelf()
     }
 
-    private fun sourceName(source: Int) = when (source) {
-        MediaRecorder.AudioSource.VOICE_CALL -> "VOICE_CALL"
-        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
-        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
-        else -> "MIC"
-    }
 
     private fun notification(message: String): Notification =
         NotificationCompat.Builder(this, CHANNEL)

@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import rikka.shizuku.Shizuku
 import java.text.DateFormat
 import java.io.File
 import java.util.Date
@@ -63,21 +62,35 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private fun requiredPermissions(): Array<String> {
+        val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+        return requested.distinct().toTypedArray()
+    }
+    private fun requestMissingPermissions() {
+        val missing = requiredPermissions().filter { ContextCompat.checkSelfPermission(this,it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-        setContent { SmartDialerApp(onDefaultDialer = { requestDefaultDialer() }, onPermissions = { permissionLauncher.launch(requested.toTypedArray()) }) }
+        setContent { SmartDialerApp(onDefaultDialer={requestDefaultDialer()},onPermissions={requestMissingPermissions()}) }
+        window.decorView.post { requestDefaultDialer() }
     }
     private fun requestDefaultDialer() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rm = getSystemService(RoleManager::class.java)
             if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER))
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER), 41)
-            else Toast.makeText(this,"Smart Dialer Pro is already the default phone app",Toast.LENGTH_SHORT).show()
+            else requestMissingPermissions()
         } else {
             startActivity(Intent(Intent.ACTION_DIAL))
+            requestMissingPermissions()
         }
+    }
+    @Deprecated("Deprecated by Android; retained for the RoleManager result on supported API levels")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==41) requestMissingPermissions()
     }
 }
 
@@ -108,6 +121,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var showCallingCard by remember { mutableStateOf(false) }
     var showCardEditor by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
+    var preferredPhoneAccount by remember { mutableStateOf<PhoneAccountHandle?>(null) }
     val requestCall: (String) -> Unit = { raw ->
         if(raw.isNotBlank()) {
             val prefs=ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
@@ -122,6 +136,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     val fg = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary=accentColor, background=bg, surface=card) else lightColorScheme(primary=accentColor)) {
         Scaffold(containerColor=bg, topBar={
+            if(page!=Page.Keypad) {
             Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(horizontal=14.dp, vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp).background(card,RoundedCornerShape(28.dp)).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={page=Page.Settings}) { Icon(Icons.Default.Menu,"Open settings",tint=fg) }
@@ -172,6 +187,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                     }
                 }
             }
+            }
         },
             bottomBar={ NavigationBar(containerColor=card) {
                 NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text(if(isBangla) "হোম" else "Home")})
@@ -202,7 +218,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                         }
                     }
-                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall) }
+                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall,{preferredPhoneAccount=it}) }
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
@@ -211,7 +227,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         }
         if(showCardEditor) CallingCardEditor(onDismiss={showCardEditor=false},context=ctx)
         pendingCall?.let { numberToCall ->
-            SimSelectionDialog(numberToCall, onDismiss={pendingCall=null}, onSelected={ handle ->
+            SimSelectionDialog(numberToCall, preferredPhoneAccount, onDismiss={pendingCall=null}, onSelected={ handle ->
                 pendingCall=null
                 val permitted=ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED
                 val intent=Intent(if(permitted) Intent.ACTION_CALL else Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(numberToCall)))
@@ -223,11 +239,13 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
-@Composable private fun SimSelectionDialog(number:String,onDismiss:()->Unit,onSelected:(PhoneAccountHandle?)->Unit) {
+@Composable private fun SimSelectionDialog(number:String,preferred:PhoneAccountHandle?,onDismiss:()->Unit,onSelected:(PhoneAccountHandle?)->Unit) {
     val context=LocalContext.current
     val telecom=context.getSystemService(TelecomManager::class.java)
     val accounts=remember { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
-    if(accounts.size>1) {
+    if(preferred!=null) {
+        LaunchedEffect(number,preferred) { onSelected(preferred) }
+    } else if(accounts.size>1) {
         AlertDialog(onDismissRequest=onDismiss,title={Text("Choose SIM")},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 accounts.forEachIndexed { index,handle ->
@@ -281,99 +299,85 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
+@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit,onSimSelected:(PhoneAccountHandle?)->Unit) {
     val ctx=LocalContext.current
     val keypadView=LocalView.current
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=2.dp,bottom=4.dp)
-            .background(card,RoundedCornerShape(24.dp)).padding(horizontal=12.dp,vertical=8.dp),
-        horizontalAlignment=Alignment.CenterHorizontally
-    ) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Keypad",color=fg,fontSize=18.sp,fontWeight=FontWeight.Bold)
-                Text("Enter a phone number",color=fg.copy(alpha=.58f),fontSize=10.sp)
+    val telecom=remember { ctx.getSystemService(TelecomManager::class.java) }
+    val simAccounts=remember { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
+    val simLabels=remember(simAccounts) { simAccounts.mapIndexed { index,handle -> runCatching { telecom.getPhoneAccount(handle)?.label?.toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: "SIM " + (index+1) } }
+    var selectedSim by remember { mutableIntStateOf(0) }
+    var showSimMenu by remember { mutableStateOf(false) }
+    val keys=remember { listOf("1","2","3","4","5","6","7","8","9","*","0","#") }
+    val letters=remember { mapOf("2" to "ABC","3" to "DEF","4" to "GHI","5" to "JKL","6" to "MNO","7" to "PQRS","8" to "TUV","9" to "WXYZ","0" to "+") }
+    val digits=remember(number) { number.filter { it.isDigit() } }
+    val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
+    var dialerContacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
+    LaunchedEffect(contactsAllowed) { dialerContacts=if(contactsAllowed) withContext(Dispatchers.IO) { loadContacts(ctx) } else emptyList() }
+    val indexedContacts=remember(dialerContacts) { dialerContacts.map { contact -> Triple(contact,contact.phone.filter { it.isDigit() },t9Encode(contact.name)) } }
+    val suggestions=remember(digits,indexedContacts) { if(digits.isBlank()) emptyList() else indexedContacts.asSequence().filter { (_,phoneDigits,t9) -> phoneDigits.contains(digits) || t9.startsWith(digits) }.map { it.first }.distinctBy { it.id }.take(5).toList() }
+    Column(Modifier.fillMaxWidth().padding(top=4.dp,bottom=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box {
+            Surface(onClick={showSimMenu=true},shape=RoundedCornerShape(18.dp),color=card,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF55565C))) {
+                Row(Modifier.padding(horizontal=18.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).background(Color(0xFF287A45),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center) { Text((selectedSim+1).toString(),color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp) }
+                    Spacer(Modifier.width(12.dp)); Text(simLabels.getOrNull(selectedSim) ?: "SIM 1",color=fg,fontSize=17.sp,fontWeight=FontWeight.Medium,maxLines=1); Spacer(Modifier.width(14.dp)); Icon(Icons.Default.ArrowDropDown,null,tint=fg)
+                }
             }
-            Surface(shape=CircleShape,color=Color(0xFF2C2C2E)) {
-                Icon(Icons.Default.Dialpad,null,tint=Color(0xFF0A84FF),modifier=Modifier.padding(10.dp).size(20.dp))
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top=12.dp,bottom=10.dp)
-                .background(if(fg==Color.White || fg==Color(0xFFF5F5F7)) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),RoundedCornerShape(18.dp))
-                .padding(start=14.dp,end=6.dp,top=5.dp,bottom=5.dp),
-            verticalAlignment=Alignment.CenterVertically
-        ) {
-            Text(number.ifBlank { "Enter number" }.let { if(number.isBlank()) it else (PhoneNumberUtils.formatNumber(number,Locale.getDefault().country) ?: number) },
-                modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=21.sp,fontWeight=FontWeight.Medium,maxLines=1)
-            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},
-                modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},onLongClick={onNumber("")}).size(42.dp)) {
-                Icon(Icons.Default.Backspace,"Delete last digit; long press to clear",tint=Color(0xFF0A84FF))
+            DropdownMenu(expanded=showSimMenu,onDismissRequest={showSimMenu=false}) {
+                (simLabels.ifEmpty { listOf("SIM 1") }).forEachIndexed { index,label -> DropdownMenuItem(text={Text(label)},onClick={selectedSim=index.coerceAtMost((simLabels.size-1).coerceAtLeast(0));onSimSelected(simAccounts.getOrNull(index));showSimMenu=false}) }
             }
         }
-        val keys=listOf("1","2","3","4","5","6","7","8","9","*","0","#")
-        val letters=mapOf("2" to "ABC","3" to "DEF","4" to "GHI","5" to "JKL","6" to "MNO","7" to "PQRS","8" to "TUV","9" to "WXYZ","0" to "+")
-        keys.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                row.forEach { key ->
-                    Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.padding(vertical=2.dp).size(54.dp),
-                        shape=CircleShape,color=if(key=="0") Color(0xFF3A3A3C) else Color(0xFF2C2C2E),
-                        contentColor=Color(0xFFF5F5F7),tonalElevation=1.dp) {
-                        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                            Text(key,fontSize=21.sp,fontWeight=FontWeight.Medium)
-                            Text(letters[key] ?: "",fontSize=7.sp,color=Color(0xFF8E8E93),letterSpacing=1.sp)
+        Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(number.ifBlank { "" }.let { if(it.isBlank()) "" else (PhoneNumberUtils.formatNumber(it,Locale.getDefault().country) ?: it) },modifier=Modifier.weight(1f),color=fg,fontSize=30.sp,fontWeight=FontWeight.Normal,maxLines=1)
+            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},modifier=Modifier.size(48.dp).combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))},onLongClick={onNumber("")})) { Icon(Icons.Default.Backspace,"Delete last digit; long press to clear",tint=Color(0xFF8E8E93),modifier=Modifier.size(28.dp)) }
+        }
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            keys.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    row.forEach { key ->
+                        Surface(onClick={onNumber(number+key);if(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) keypadView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)},modifier=Modifier.weight(1f).height(82.dp),shape=RoundedCornerShape(48.dp),color=Color(0xFF0D0E11),contentColor=Color(0xFFF5F5F7)) {
+                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) { Text(key,fontSize=34.sp,fontWeight=FontWeight.Normal,lineHeight=36.sp); if(!letters[key].isNullOrEmpty()) Text(letters[key].orEmpty(),fontSize=15.sp,color=Color(0xFFA7A8B0),lineHeight=18.sp) }
                         }
                     }
                 }
             }
         }
-        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
-            enabled=number.isNotBlank(),modifier=Modifier.fillMaxWidth().padding(top=6.dp).height(46.dp),
-            shape=CircleShape,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF30D158),contentColor=Color.White,disabledContainerColor=Color(0xFF1C3A28),disabledContentColor=Color(0xFFB8E8C5))) {
-            Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-        }
-        val digits=number.filter { it.isDigit() }
-        val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
-        var dialerContacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
-        LaunchedEffect(contactsAllowed) { dialerContacts=if(contactsAllowed) withContext(Dispatchers.IO) { loadContacts(ctx) } else emptyList() }
-        val indexedContacts=remember(dialerContacts) { dialerContacts.map { contact -> Triple(contact,contact.phone.filter { it.isDigit() },t9Encode(contact.name)) } }
-        val suggestions=remember(digits,indexedContacts) {
-            if(digits.isBlank()) emptyList() else indexedContacts.asSequence().filter { (_,phoneDigits,t9) -> phoneDigits.contains(digits) || t9.startsWith(digits) }.map { it.first }.distinctBy { it.id }.take(5).toList()
-        }
+        Button(onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},enabled=number.isNotBlank(),modifier=Modifier.width(170.dp).height(74.dp).padding(top=2.dp),shape=RoundedCornerShape(40.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF79BD83),contentColor=Color(0xFF14241A),disabledContainerColor=Color(0xFF36563D),disabledContentColor=Color(0xFFB8E8C5))) { Icon(Icons.Default.Call,null,modifier=Modifier.size(27.dp)); Spacer(Modifier.width(12.dp)); Text("Call",fontSize=20.sp,fontWeight=FontWeight.Medium) }
         if(suggestions.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(top=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text("CONTACT MATCHES",color=Color(0xFF0A84FF),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
                 suggestions.forEach { match ->
                     Row(Modifier.fillMaxWidth().background(Color(0xFF2C2C2E),RoundedCornerShape(12.dp)).clickable { onNumber(match.phone) }.padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
                         Box(Modifier.size(30.dp).background(Color(0xFF48484A),CircleShape),contentAlignment=Alignment.Center) { Text(match.name.take(1).uppercase(),color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp) }
-                        Column(Modifier.weight(1f).padding(start=9.dp)) {
-                            Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1)
-                            Text(match.phone,color=Color(0xFFAEAEB2),fontSize=11.sp)
-                        }
+                        Column(Modifier.weight(1f).padding(start=9.dp)) { Text(match.name,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1); Text(match.phone,color=Color(0xFFAEAEB2),fontSize=11.sp) }
                         Icon(Icons.Default.Call,null,tint=Color(0xFF0A84FF))
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
-                Icon(Icons.Default.Clear,null); Text("Clear",fontSize=11.sp)
-            }
-            OutlinedButton(onClick={
-                val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() || it=='+' || it=='*' || it=='#' }.orEmpty()
-                if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()
-            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
-                Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=11.sp)
-            }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.Clear,null); Text("Clear",fontSize=11.sp) }
+            OutlinedButton(onClick={val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() }.orEmpty(); if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=11.sp) }
         }
-        if(number.isNotBlank()) OutlinedButton(onClick={
-            runCatching {
-                ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
-                    .setType(ContactsContract.Contacts.CONTENT_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,number))
-            }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() }
-        },modifier=Modifier.fillMaxWidth().padding(top=6.dp),shape=RoundedCornerShape(14.dp)) {
-            Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts",fontSize=12.sp)
+        if(number.isNotBlank()) {
+            OutlinedButton(
+                onClick={
+                    runCatching {
+                        val contactIntent = Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                            .setType(ContactsContract.Contacts.CONTENT_TYPE)
+                            .putExtra(ContactsContract.Intents.Insert.PHONE,number)
+                        ctx.startActivity(contactIntent)
+                    }.onFailure {
+                        Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier=Modifier.fillMaxWidth(),
+                shape=RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.PersonAdd,null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add number to contacts",fontSize=12.sp)
+            }
         }
     }
 }
@@ -634,7 +638,7 @@ private fun t9Encode(value:String):String {
    IconButton(onClick={if(item.file.delete())reload()else info="Could not delete this recording."}){Icon(Icons.Default.Delete,"Delete recording",tint=Color(0xFFFF453A))}
   }}
   Text("Call recording availability",fontWeight=FontWeight.Bold,color=fg,fontSize=16.sp,modifier=Modifier.padding(top=18.dp,bottom=5.dp))
-  listOf("Cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach{label->Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).clickable{info="$label recording depends on Android version, manufacturer, carrier and app audio policy. Shizuku does not override Android call-audio capture restrictions. Audio is saved only when an authorized source successfully starts."}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("View device compatibility",color=fg.copy(alpha=.6f),fontSize=11.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg.copy(alpha=.6f))}}
+  listOf("Cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach{label->Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).clickable{info="$label recording depends on Android version, manufacturer, carrier and app audio policy. Android does not permit third-party apps to bypass call-audio capture restrictions. Audio is saved only when an authorized source successfully starts."}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("View device compatibility",color=fg.copy(alpha=.6f),fontSize=11.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg.copy(alpha=.6f))}}
   Text("Files are stored privately inside Smart Dialer Pro. Other apps' recordings and music are not scanned or displayed. Unsupported call-audio capture is reported as unavailable.",fontSize=11.sp,color=fg.copy(alpha=.62f),modifier=Modifier.padding(top=12.dp))
  }
  info?.let{AlertDialog(onDismissRequest={info=null},title={Text("Recording information")},text={Text(it)},confirmButton={TextButton(onClick={info=null}){Text("OK")}})}
@@ -655,13 +659,11 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
     var showSounds by remember { mutableStateOf(false) }
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf("") }
-    val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
         Text("Settings",fontSize=28.sp,fontWeight=FontWeight.Medium,color=fg,modifier=Modifier.padding(vertical=20.dp))
         Text("Call Assist",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,bottom=8.dp))
         SettingRow("Caller ID & spam","Incoming number display + your local spam list",card,fg,{showSpamManager=true})
         Text("General",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=18.dp,bottom=8.dp))
-        SettingRow("Accessibility","View supported accessibility options",card,fg,{infoTitle="Accessibility";infoMessage="Accessibility permissions are controlled by Android for user safety. This dialer does not require accessibility access for ordinary cellular calling or call history."})
         SettingRow("Assisted dialing","Set default country code for local numbers",card,fg,{showAssisted=true})
         SettingRow("Blocked numbers","Manage your local spam list",card,fg,{showSpamManager=true})
         SettingRow("Calling accounts","SIM choice is shown when you place a call",card,fg,{infoTitle="Calling accounts";infoMessage="Available SIMs are detected from Android Telecom. When you place a call, choose the SIM in the in-app SIM selector. Carrier-level SIM settings remain managed by Android."})
@@ -688,15 +690,14 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording is available only when Android, the phone manufacturer and carrier expose an authorized call-audio source. Many devices block third-party recording. The app never hides recording activity or captures microphone audio as a secret fallback."})
+        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
-        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("Only Android/OEM-authorized call-audio capture is attempted. Many Android devices block third-party call recording entirely. This app does not record VoIP calls by monitoring other apps, and does not fall back to secretly capturing microphone audio. A visible status notification is shown when capture is attempted; unsupported devices report unavailable.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
-        SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected",card,fg,{infoTitle="Shizuku";infoMessage=if(shizuku) "Shizuku is connected. It does not bypass Android call-audio protection or grant hidden recording capabilities." else "Shizuku is optional. Start the Shizuku service from its own app before requesting access. Core dialer, contacts and call history do not require it."})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.7.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.6.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.8.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.8.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

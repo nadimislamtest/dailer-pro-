@@ -325,42 +325,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
-@Composable private fun ActiveCallPanel(fg:Color,card:Color) {
-    val context=LocalContext.current
-    val call=SmartCallState.currentCall
-    val state=SmartCallState.state
-    if(call!=null && state!=Call.STATE_DISCONNECTED) {
-        val number=call.details.handle?.schemeSpecificPart ?: "Unknown caller"
-        val contactName=lookupCallerName(context,number)
-        val label=when(state){Call.STATE_RINGING->"Incoming call";Call.STATE_ACTIVE->"Call in progress";Call.STATE_DIALING,Call.STATE_CONNECTING->"Calling";Call.STATE_HOLDING->"Call on hold";else->"Call"}
-        Column(Modifier.fillMaxWidth().pointerInput(call,state) { var drag=0f; detectHorizontalDragGestures(onHorizontalDrag={change,amount->drag+=amount;change.consume()},onDragEnd={if(state==Call.STATE_RINGING){if(drag>80f) runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}; if(drag < -80f) runCatching{call.reject(false,null)} };drag=0f}) }.padding(top=8.dp).background(card,RoundedCornerShape(20.dp)).padding(14.dp)) {
-            Text(label,color=fg,fontWeight=FontWeight.Bold,fontSize=17.sp)
-            if(contactName!=null) Text(contactName,color=fg,fontWeight=FontWeight.SemiBold,fontSize=16.sp,modifier=Modifier.padding(top=3.dp))
-            Text(number,color=fg.copy(alpha=.7f),modifier=Modifier.padding(top=3.dp))
-            if(isLocallyReportedSpam(LocalContext.current,number)) Text("⚠ Locally reported spam number",color=Color(0xFFFF7777),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=4.dp))
-            if(state==Call.STATE_ACTIVE) {
-                val recording = RecordingUiState.isRecording
-                val recordingStatus = RecordingUiState.status
-                Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Button(onClick={if(recording) CallRecordingService.stop(context) else CallRecordingService.start(context,number)},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=if(recording) Color(0xFF8E2525) else Color(0xFF303036))) {
-                        Icon(if(recording) Icons.Default.StopCircle else Icons.Default.FiberManualRecord,null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if(recording) "Recording" else "Record")
-                    }
-                    OutlinedButton(onClick={runCatching{call.hold()}.getOrNull() ?: Unit},modifier=Modifier.weight(1f)){Text("Hold")}
-                    Button(onClick={runCatching{call.disconnect()}.getOrNull() ?: Unit},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Icon(Icons.Default.CallEnd,null);Text("End")}
-                }
-                if(recording) Text("● Microphone recording active",color=Color(0xFFFF453A),fontSize=11.sp,modifier=Modifier.padding(top=5.dp))
-                else if(!recordingStatus.isNullOrBlank()) Text(recordingStatus,color=fg.copy(alpha=.62f),fontSize=11.sp,modifier=Modifier.padding(top=5.dp))
-            } else {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    if(state==Call.STATE_RINGING) Button(onClick={runCatching{call.answer(VideoProfile.STATE_AUDIO_ONLY)}},modifier=Modifier.weight(1f)){Icon(Icons.Default.Call,null);Text("Answer")}
-                    Button(onClick={runCatching{call.disconnect()}.getOrNull() ?: Unit},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Icon(Icons.Default.CallEnd,null);Text("End")}
-                }
-            }
-        }
-    }
-}
+@Composable private fun ActiveCallPanel(fg:Color,card:Color) { Spacer(Modifier.height(0.dp)) }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit,onSimSelected:(PhoneAccountHandle?)->Unit) {
@@ -705,9 +670,9 @@ private fun t9Encode(value:String):String {
    }){Icon(if(playingPath==item.file.absolutePath&&playing)Icons.Default.PauseCircle else Icons.Default.PlayCircle,"Play recording",tint=Color(0xFF30D158),modifier=Modifier.size(27.dp))}
    IconButton(onClick={if(item.file.delete())reload()else info="Could not delete this recording."}){Icon(Icons.Default.Delete,"Delete recording",tint=Color(0xFFFF453A))}
   }}
-  Text("Call recording availability",fontWeight=FontWeight.Bold,color=fg,fontSize=16.sp,modifier=Modifier.padding(top=18.dp,bottom=5.dp))
-  listOf("Cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach{label->Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).clickable{info="$label recording depends on Android version, manufacturer, carrier and app audio policy. Android does not permit third-party apps to bypass call-audio capture restrictions. Audio is saved only when an authorized source successfully starts."}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("View device compatibility",color=fg.copy(alpha=.6f),fontSize=11.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg.copy(alpha=.6f))}}
-  Text("Files are stored privately inside Smart Dialer Pro. Other apps' recordings and music are not scanned or displayed. Unsupported call-audio capture is reported as unavailable.",fontSize=11.sp,color=fg.copy(alpha=.62f),modifier=Modifier.padding(top=12.dp))
+  Text("Recording scope",fontWeight=FontWeight.Bold,color=fg,fontSize=16.sp,modifier=Modifier.padding(top=18.dp,bottom=5.dp))
+  Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.PhoneInTalk,null,tint=Color(0xFF30D158));Column(Modifier.weight(1f).padding(start=10.dp)){Text("Cellular SIM calls only",color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("Internet calling apps are not included or scanned.",color=fg.copy(alpha=.6f),fontSize=11.sp)}}
+  Text("Recordings created by Smart Dialer Pro are stored privately in this app. Remote caller audio pickup depends on Android, device routing and microphone permissions; speaker mode may improve pickup. Obtain required consent.",fontSize=11.sp,color=fg.copy(alpha=.62f),modifier=Modifier.padding(top=12.dp))
  }
  info?.let{AlertDialog(onDismissRequest={info=null},title={Text("Recording information")},text={Text(it)},confirmButton={TextButton(onClick={info=null}){Text("OK")}})}
 }
@@ -725,6 +690,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
     var showDisplay by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
     var showSounds by remember { mutableStateOf(false) }
+    var showCallTheme by remember { mutableStateOf(false) }
     var infoTitle by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
@@ -736,6 +702,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Blocked numbers","Manage your local spam list",card,fg,{showSpamManager=true})
         SettingRow("Calling accounts","SIM choice is shown when you place a call",card,fg,{infoTitle="Calling accounts";infoMessage="Available SIMs are detected from Android Telecom. When you place a call, choose the SIM in the in-app SIM selector. Carrier-level SIM settings remain managed by Android."})
         SettingRow("Display options","Choose accent color and interface density",card,fg,{showDisplay=true})
+        SettingRow("In-call appearance","Neon Liquid Glass or Pure AMOLED",card,fg,{showCallTheme=true})
         SettingRow("Incoming call gesture","Swipe left to reject or right to answer while ringing",card,fg,{showGestureInfo=true})
         SettingRow("Sounds and vibration","Dialpad tones and haptic feedback",card,fg,{showSounds=true})
         SettingRow("Voicemail","Carrier-managed voicemail settings",card,fg,{infoTitle="Voicemail";infoMessage="Voicemail number and setup are supplied by your mobile carrier. This screen explains the setting; Android or your carrier may provide the actual voicemail configuration."})
@@ -765,11 +732,12 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.9.0 • AMOLED dialer interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.9.0. AMOLED dialer appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.9.0 • AMOLED dialer interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.9.3. Full-screen in-call appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})
         if(showDisplay) DisplayOptionsDialog(context,{showDisplay=false;onFeatureChanged()})
+        if(showCallTheme) CallThemeDialog(context,{showCallTheme=false})
         if(showLanguage) LanguageDialog(context,{showLanguage=false;onFeatureChanged()})
         if(showSounds) AlertDialog(onDismissRequest={showSounds=false},title={Text("Sounds and vibration")},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -781,6 +749,24 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         },confirmButton={TextButton(onClick={showSounds=false}){Text("Done")}})
         infoTitle?.let { title -> AlertDialog(onDismissRequest={infoTitle=null},title={Text(title)},text={Text(infoMessage)},confirmButton={TextButton(onClick={infoTitle=null}){Text("OK")}}) }
     }
+}
+
+
+@Composable private fun CallThemeDialog(context:Context,onDismiss:()->Unit) {
+    val prefs=context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
+    var theme by remember { mutableStateOf(prefs.getString("call_theme","neon") ?: "neon") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("In-call appearance")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().background(Color(0xFF24102F),RoundedCornerShape(14.dp)).clickable{theme="neon"}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                RadioButton(selected=theme=="neon",onClick={theme="neon"})
+                Column(Modifier.padding(start=8.dp)) { Text("Neon Liquid Glass",color=Color.White,fontWeight=FontWeight.SemiBold); Text("Purple / magenta glow with translucent controls",color=Color.White.copy(alpha=.72f),fontSize=12.sp) }
+            }
+            Row(Modifier.fillMaxWidth().background(Color.Black,RoundedCornerShape(14.dp)).clickable{theme="amoled"}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                RadioButton(selected=theme=="amoled",onClick={theme="amoled"})
+                Column(Modifier.padding(start=8.dp)) { Text("Pure AMOLED",color=Color.White,fontWeight=FontWeight.SemiBold); Text("Deep black background with graphite controls",color=Color.White.copy(alpha=.72f),fontSize=12.sp) }
+            }
+        }
+    },confirmButton={TextButton(onClick={prefs.edit().putString("call_theme",theme).apply();onDismiss()}){Text("Save")}})
 }
 
 @Composable private fun CallingCardEditor(onDismiss:()->Unit,context:Context) {

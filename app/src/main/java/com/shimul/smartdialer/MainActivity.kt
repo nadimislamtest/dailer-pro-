@@ -751,6 +751,11 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         Text("Smart Dialer Pro",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("iOS-inspired dark appearance",color=fg);Text("Pure black, graphite surfaces and clean system typography",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
         SettingRow("Default phone app","Set Smart Dialer Pro as the system dialer",card,fg,{onDefault()})
+        SettingRow("Incoming call full-screen access","Allow the screen to wake and show calls over the lock screen",card,fg,{
+            val intent = if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).setData(Uri.parse("package:"+context.packageName))
+                else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)
+            runCatching { context.startActivity(intent) }
+        })
         SettingRow("Permissions","Contacts, call log, microphone and notification access",card,fg,onPermissions)
         var autoRecording by remember { mutableStateOf(context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).getBoolean("auto_recording_enabled",true)) }
         Row(Modifier.fillMaxWidth().padding(top=8.dp).background(card,RoundedCornerShape(16.dp)).clickable {

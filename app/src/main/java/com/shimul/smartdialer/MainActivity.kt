@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
@@ -135,6 +136,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 NavigationBarItem(selected=page==Page.Home,onClick={page=Page.Home;refresh++},icon={Icon(Icons.Default.Home,"Home")},label={Text(if(isBangla) "হোম" else "Home")})
                 NavigationBarItem(selected=page==Page.Keypad,onClick={page=Page.Keypad},icon={Icon(Icons.Default.Dialpad,"Keypad")},label={Text(if(isBangla) "কিপ্যাড" else "Keypad")})
                 NavigationBarItem(selected=page==Page.Contacts,onClick={page=Page.Contacts},icon={Icon(Icons.Default.Contacts,"Contacts")},label={Text(if(isBangla) "কন্টাক্ট" else "Contacts")})
+                NavigationBarItem(selected=page==Page.Recordings,onClick={page=Page.Recordings},icon={Icon(Icons.Default.LibraryMusic,"Recordings")},label={Text("Recordings")})
             }}
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=12.dp)) {
@@ -244,7 +246,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             verticalAlignment=Alignment.CenterVertically
         ) {
             Text(number.ifBlank { "Enter number" },modifier=Modifier.weight(1f),color=if(number.isBlank()) fg.copy(alpha=.45f) else fg,fontSize=25.sp,fontWeight=FontWeight.Medium,maxLines=1)
-            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}) {
+            IconButton(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, modifier=Modifier.combinedClickable(onClick={if(number.isNotEmpty()) onNumber(number.dropLast(1))}, onLongClick={onNumber("")}).size(48.dp)) {
                 Icon(Icons.Default.Backspace,"Delete last digit",tint=Color(0xFF65D9FF))
             }
         }
@@ -270,17 +272,45 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(18.dp)) {
-                Icon(Icons.Default.Clear,null); Spacer(Modifier.width(6.dp)); Text("Clear")
+        Row(Modifier.fillMaxWidth().padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+            OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.Clear,null); Text("Clear",fontSize=12.sp)
+            }
+            OutlinedButton(onClick={
+                val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() || it=='+' || it=='*' || it=='#' }.orEmpty()
+                if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()
+            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),contentPadding=PaddingValues(horizontal=5.dp)) {
+                Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=12.sp)
             }
             Button(
                 onClick={if(number.isNotBlank()) onCall(number) else Toast.makeText(ctx,"Enter a phone number first",Toast.LENGTH_SHORT).show()},
-                modifier=Modifier.weight(1.5f).height(52.dp),
-                shape=RoundedCornerShape(18.dp),
+                modifier=Modifier.weight(1.45f).height(52.dp),
+                shape=CircleShape,
                 colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF16A66A),contentColor=Color.White)
-            ) { Icon(Icons.Default.Call,null); Spacer(Modifier.width(8.dp)); Text("Call",fontWeight=FontWeight.SemiBold) }
+            ) { Icon(Icons.Default.Call,null); Text("Call",fontWeight=FontWeight.SemiBold) }
         }
+        if(number.isNotBlank()) {
+            OutlinedButton(onClick={
+                runCatching {
+                    ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                        .setType(ContactsContract.Contacts.CONTENT_TYPE)
+                        .putExtra(ContactsContract.Intents.Insert.PHONE,number))
+                }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() }
+            },modifier=Modifier.fillMaxWidth().padding(top=8.dp),shape=RoundedCornerShape(16.dp)) {
+                Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts")
+            }
+        }
+    }
+}
+
+private fun openContactInGoogleOrSystem(context: Context, contactId: Long) {
+    val uri=Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,contactId.toString())
+    val google=Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.contacts")
+    try { context.startActivity(google) }
+    catch (_: Exception) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW,uri)) }
+        catch (_: Exception) { Toast.makeText(context,"No Contacts app is available",Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -321,7 +351,7 @@ private fun openGoogleContacts(context: Context) {
         if(!allowed) Button(onClick={onRefresh}){Text("Grant contacts permission")}
         else LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp)) {
             items(contacts.filter{it.name.contains(query,true)||it.phone.contains(query)}) { c ->
-                Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(15.dp)).clickable { runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI,c.id.toString())))} }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(15.dp)).clickable { openContactInGoogleOrSystem(ctx,c.id) }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).background(Color(0xFF174A67),CircleShape),contentAlignment=Alignment.Center){Text(c.name.take(1).uppercase(),color=Color.White)}
                     Column(Modifier.padding(start=12.dp).weight(1f)){Text(c.name,color=fg,fontWeight=FontWeight.SemiBold);Text(c.phone,color=fg.copy(alpha=.65f),fontSize=12.sp)}
                     if(c.starred) Icon(Icons.Default.Star,null,tint=Color(0xFFFFC857))
@@ -450,10 +480,10 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("VoIP call monitor","Enable supported app detection in Android Accessibility settings",card,fg,{runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }})
+        SettingRow("Recording compatibility","Only Android/OEM-authorized call audio sources are attempted; VoIP screen monitoring is not used",card,fg,{Toast.makeText(context,"Recording availability depends on Android and the phone manufacturer. Unsupported audio capture stays disabled.",Toast.LENGTH_LONG).show()})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
-        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("SIM and VoIP call-audio capture depends on Android audio routing and the specific app/device. Enable the Accessibility monitor for supported VoIP apps, make a test call, then check the Recording Library. Both-side audio is not guaranteed on every route.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("Only Android/OEM-authorized call-audio capture is attempted. Many Android devices block third-party call recording entirely. This app does not record VoIP calls by monitoring other apps, and does not fall back to secretly capturing microphone audio. A visible status notification is shown when capture is attempted; unsupported devices report unavailable.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})

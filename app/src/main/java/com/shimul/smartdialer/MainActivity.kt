@@ -66,8 +66,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) { requested.add(Manifest.permission.READ_MEDIA_AUDIO); requested.add(Manifest.permission.POST_NOTIFICATIONS) }
-        else requested.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
         setContent { SmartDialerApp(onDefaultDialer = { requestDefaultDialer() }, onPermissions = { permissionLauncher.launch(requested.toTypedArray()) }) }
     }
     private fun requestDefaultDialer() {
@@ -323,10 +322,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
         var dialerContacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
         LaunchedEffect(contactsAllowed) { dialerContacts=if(contactsAllowed) withContext(Dispatchers.IO) { loadContacts(ctx) } else emptyList() }
-        val suggestions=remember(digits,dialerContacts) {
-            if(digits.isBlank()) emptyList() else dialerContacts.filter { contact ->
-                contact.phone.filter { it.isDigit() }.contains(digits) || t9Encode(contact.name).startsWith(digits)
-            }.distinctBy { it.id }.take(5)
+        val indexedContacts=remember(dialerContacts) { dialerContacts.map { contact -> Triple(contact,contact.phone.filter { it.isDigit() },t9Encode(contact.name)) } }
+        val suggestions=remember(digits,indexedContacts) {
+            if(digits.isBlank()) emptyList() else indexedContacts.asSequence().filter { (_,phoneDigits,t9) -> phoneDigits.contains(digits) || t9.startsWith(digits) }.map { it.first }.distinctBy { it.id }.take(5).toList()
         }
         if(suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -670,7 +668,7 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected",card,fg,{infoTitle="Shizuku";infoMessage=if(shizuku) "Shizuku is connected. It does not bypass Android call-audio protection or grant hidden recording capabilities." else "Shizuku is optional. Start the Shizuku service from its own app before requesting access. Core dialer, contacts and call history do not require it."})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.5.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.5.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.6.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.6.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

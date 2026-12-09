@@ -3,7 +3,6 @@ package com.shimul.smartdialer
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
-import android.app.KeyguardManager
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.view.WindowManager
@@ -67,7 +66,7 @@ private fun InCallScreen(onFinish: () -> Unit) {
     val call = SmartCallState.currentCall
     val state = SmartCallState.state
     val prefs = remember { context.getSharedPreferences("dialer_features", Context.MODE_PRIVATE) }
-    val neon = false // Pure AMOLED call UI.
+    val neon = remember { prefs.getString("call_theme", "amoled") != "amoled" }
     val number = call?.details?.handle?.schemeSpecificPart ?: "Unknown number"
     val contactName = remember(number) { findCallContactName(context, number) }
     val title = contactName ?: number

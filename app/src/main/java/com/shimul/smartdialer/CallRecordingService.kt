@@ -71,14 +71,16 @@ class CallRecordingService : Service() {
                     NOTIFICATION_ID, notification("Microphone recording active • remote voice may be quiet")
                 )
                 return
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 runCatching { candidate.reset() }
                 runCatching { candidate.release() }
                 runCatching { file.delete() }
+                RecordingUiState.isRecording = false
+                RecordingUiState.status = "Microphone recording unavailable"
             }
         }
         getSystemService(NotificationManager::class.java).notify(
-            NOTIFICATION_ID, notification("Call recording unavailable: Android blocked call audio capture")
+            NOTIFICATION_ID, notification("Microphone recording unavailable")
         )
         stopForeground(STOP_FOREGROUND_DETACH)
         stopSelf()
@@ -86,15 +88,19 @@ class CallRecordingService : Service() {
 
     private fun stopRecording() {
         if (active) {
-            runCatching { recorder?.stop() }
+            val saved = runCatching { recorder?.stop(); true }.getOrDefault(false)
             runCatching { recorder?.reset() }
             runCatching { recorder?.release() }
             recorder = null
             active = false
             RecordingUiState.isRecording = false
-            RecordingUiState.status = "Recording saved to Smart Dialer Pro library"
-            outputFile?.takeIf { it.exists() && it.length() > 1024L } // Keep the file in app-private storage; never publish it to the shared audio library.
-            outputFile?.let { if (it.exists() && it.length() <= 1024L) it.delete() }
+            val file = outputFile
+            if (saved && file != null && file.exists() && file.length() > 1024L) {
+                RecordingUiState.status = "Recording saved to Smart Dialer Pro library"
+            } else {
+                file?.let { runCatching { it.delete() } }
+                RecordingUiState.status = "Recording was too short or could not be saved"
+            }
             outputFile = null
         }
         RecordingUiState.isRecording = false
@@ -112,9 +118,9 @@ class CallRecordingService : Service() {
     private fun notification(message: String): Notification =
         NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Smart Dialer Pro")
+            .setContentTitle("Smart Dialer Pro • Call recording")
             .setContentText(message)
-            .setOngoing(active || message.startsWith("Preparing"))
+            .setOngoing(active || message.startsWith("Starting"))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
 

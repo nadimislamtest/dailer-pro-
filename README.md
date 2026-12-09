@@ -1,29 +1,22 @@
-# Smart Dialer Pro — One UI-inspired upgrade
+# Smart Dialer Pro 1.6.0
 
-Native Android dialer companion built with Kotlin and Jetpack Compose / Material 3.
+Native Android dialer built with Kotlin and Jetpack Compose / Material 3.
 
-## Included in this upgrade
+## 1.6.0 changes
 
-- AMOLED-style dark interface, light mode toggle and selectable accent colors.
-- Home, Keypad, Contacts and Recordings bottom navigation.
-- Call history filters and grouping of repeated calls by phone number.
-- Contact search, Android speech-recognition contact search and T9 keypad matches.
-- Functional keypad with long-press backspace, clipboard paste, add-number-to-contacts and SIM account selection.
-- Contact detail deep-link to Google Contacts when installed, with Android Contacts fallback.
-- Default dialer role request and Telecom InCallService entry point.
-- Local spam list and assisted dialing country code.
-- Recording library browsing and visible recording-attempt notification.
+- Call history groups entries by phone number while preserving every individual call record.
+- Tap a grouped entry to open its complete recent call timeline, including call direction, missed status, date/time and duration.
+- Swipe right on a call group to call back; swipe left to delete the group's call-log entries. Android may require the app to hold the default Phone role and grant call-log permissions before deletion is allowed.
+- Missed-call groups display a red missed indicator.
+- T9 matching precomputes normalized phone digits and contact-name T9 keys when the contact list loads, rather than rebuilding those values on every keypress.
+- Recording Library now reads only the app-private `Android/data/<package>/files/Recordings` directory. It does not scan MediaStore, Downloads, Music, or other apps' recording folders.
+- New recordings remain private to this app and are played/deleted inside the app. Android automatically removes app-private files when the app is uninstalled.
+- Removed broad shared-audio read permissions because the private Recording Library no longer needs them.
 
-## Recording and Android limitations
+## Call recording limitations
 
-Call recording is not universally available to third-party Android apps. This app attempts only the Android/OEM-authorized VOICE_CALL audio source. It does not fall back to ambient microphone recording, monitor other apps with Accessibility, or claim a recording succeeded when Android blocks audio capture. A successful recorder start does not guarantee both-party audio on every device. Follow local consent laws and test on the target device.
-
-Dual-SIM account selection is provided through Android Telecom phone accounts. Availability and labels depend on the device and carrier. Contact edits, deletion, call-log deletion, import/export, and advanced recording controls depend on provider permissions and are not claimed as implemented in this version.
+The recorder attempts only Android's `MediaRecorder.AudioSource.VOICE_CALL` source and displays a visible foreground notification. Many retail Android builds deny this source to ordinary third-party applications. Shizuku being connected does not grant the app privileged audio-capture permissions and does not override Android/OEM call-audio policy. No hidden microphone fallback, accessibility abuse, or platform bypass is used. If the source is rejected, the service reports recording unavailable and deletes the failed/empty file. A started recorder is not proof that both call parties are audible; verify on the target handset and follow local consent laws.
 
 ## Build
 
-GitHub Actions builds both:
-- app-debug.apk — standard installable debug build.
-- app-release.apk — installable sideload build signed with the Android debug key for convenience. It is NOT a Play Store production signing configuration. Configure a private keystore before publishing.
-
-Core calling, contacts and call history work offline after permissions are granted. Android system-owned screens and role/permission prompts remain controlled by Android.
+GitHub Actions builds debug and minified/resource-shrunk release APKs. The release APK is signed with the debug key for sideload testing, not Play Store distribution. Configure a private signing key before publishing.

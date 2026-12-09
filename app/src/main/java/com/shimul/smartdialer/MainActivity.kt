@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.text.DateFormat
+import java.io.File
 import java.util.Date
 import java.util.Locale
 
@@ -64,8 +66,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val requested = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) { requested.add(Manifest.permission.READ_MEDIA_AUDIO); requested.add(Manifest.permission.POST_NOTIFICATIONS) }
-        else requested.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
         setContent { SmartDialerApp(onDefaultDialer = { requestDefaultDialer() }, onPermissions = { permissionLauncher.launch(requested.toTypedArray()) }) }
     }
     private fun requestDefaultDialer() {
@@ -82,8 +83,9 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page(val title: String) { Home("Home"), Keypad("Keypad"), Contacts("Contacts"), Recordings("Recordings"), Settings("Settings") }
 private data class ContactItem(val id: Long, val name: String, val phone: String, val starred: Boolean)
-private data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long, val count: Int = 1)
-private data class AudioItem(val name: String, val uri: Uri, val date: Long, val duration: Long)
+private data class CallItem(val id: Long, val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
+private data class AudioItem(val name: String, val file: File, val date: Long, val duration: Long)
+private data class CallGroup(val number: String, val name: String, val calls: List<CallItem>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -320,10 +322,9 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         val contactsAllowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED
         var dialerContacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
         LaunchedEffect(contactsAllowed) { dialerContacts=if(contactsAllowed) withContext(Dispatchers.IO) { loadContacts(ctx) } else emptyList() }
-        val suggestions=remember(digits,dialerContacts) {
-            if(digits.isBlank()) emptyList() else dialerContacts.filter { contact ->
-                contact.phone.filter { it.isDigit() }.contains(digits) || t9Encode(contact.name).startsWith(digits)
-            }.distinctBy { it.id }.take(5)
+        val indexedContacts=remember(dialerContacts) { dialerContacts.map { contact -> Triple(contact,contact.phone.filter { it.isDigit() },t9Encode(contact.name)) } }
+        val suggestions=remember(digits,indexedContacts) {
+            if(digits.isBlank()) emptyList() else indexedContacts.asSequence().filter { (_,phoneDigits,t9) -> phoneDigits.contains(digits) || t9.startsWith(digits) }.map { it.first }.distinctBy { it.id }.take(5).toList()
         }
         if(suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -485,65 +486,76 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     return out.distinctBy { it.phone }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,filter:String,onNumber:(String)->Unit,onCall:(String)->Unit) {
-    val ctx=LocalContext.current
-    val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
-    var reload by remember { mutableIntStateOf(0) }
-    var calls by remember { mutableStateOf<List<CallItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var loadFailed by remember { mutableStateOf(false) }
-    val permissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if(granted) reload++ else Toast.makeText(ctx,"Call history permission was not granted",Toast.LENGTH_LONG).show()
+ val ctx=LocalContext.current
+ val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
+ var reload by remember { mutableIntStateOf(0) }
+ var calls by remember { mutableStateOf<List<CallItem>>(emptyList()) }
+ var loading by remember { mutableStateOf(false) }
+ var failed by remember { mutableStateOf(false) }
+ var timeline by remember { mutableStateOf<CallGroup?>(null) }
+ var timelineLoading by remember { mutableStateOf(false) }
+ val readPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)reload++}
+ val writePermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(!it)Toast.makeText(ctx,"Call-log deletion may require the default Phone role.",Toast.LENGTH_LONG).show()}
+ LaunchedEffect(timeline?.number) {
+  val selected=timeline
+  if(selected!=null){timelineLoading=true;val full=withContext(Dispatchers.IO){runCatching{loadCallTimeline(ctx,selected.number)}.getOrDefault(selected.calls)};timeline=selected.copy(calls=full);timelineLoading=false}
+ }
+ LaunchedEffect(allowed,refresh,reload) {
+  if(allowed){loading=true;val result=withContext(Dispatchers.IO){runCatching{loadCalls(ctx)}};calls=result.getOrDefault(emptyList());failed=result.isFailure;loading=false}
+  else{calls=emptyList();failed=false}
+ }
+ val groups=remember(calls,filter) {
+  calls.groupBy{it.number}.map{(number,items)->
+   val filtered=items.filter{c->when(filter){"Missed"->c.type==CallLog.Calls.MISSED_TYPE;"Incoming"->c.type==CallLog.Calls.INCOMING_TYPE;"Outgoing"->c.type==CallLog.Calls.OUTGOING_TYPE;"Non-spam"->!isLocallyReportedSpam(ctx,c.number);else->true}}
+   CallGroup(number,items.firstOrNull()?.name?.takeIf{it.isNotBlank()}?:number,filtered)
+  }.filter{it.calls.isNotEmpty()}.sortedByDescending{it.calls.maxOfOrNull{c->c.date}?:0L}
+ }
+ fun deleteGroup(group:CallGroup){
+  if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.WRITE_CALL_LOG)!=PackageManager.PERMISSION_GRANTED){writePermission.launch(Manifest.permission.WRITE_CALL_LOG);Toast.makeText(ctx,"Android may require Smart Dialer Pro to be the default Phone app.",Toast.LENGTH_LONG).show();return}
+  val result=runCatching{ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI,CallLog.Calls.NUMBER + " = ?",arrayOf(group.number))}
+  if(result.isSuccess){calls=calls.filterNot{it.number==group.number};Toast.makeText(ctx,"Call records deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(ctx,"Android did not allow deleting these records",Toast.LENGTH_LONG).show()
+ }
+ if(!allowed){
+  Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)){
+   Text("Call history is turned off",color=fg,fontWeight=FontWeight.SemiBold,fontSize=15.sp)
+   Text("Allow Call log access to show incoming, outgoing and missed calls here.",color=fg.copy(alpha=.65f),fontSize=12.sp)
+   Button(onClick={readPermission.launch(Manifest.permission.READ_CALL_LOG)},modifier=Modifier.padding(top=10.dp)){Text("Enable call history")}
+  }
+ }else if(loading&&calls.isEmpty()) Row(Modifier.fillMaxWidth().padding(18.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp);Text("Loading recent calls…",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(start=10.dp))}
+ else if(failed||calls.isEmpty()) Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)){
+  Text(if(failed)"Unable to read call history" else "No recent calls found",color=fg,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+  OutlinedButton(onClick={reload++},modifier=Modifier.padding(top=8.dp)){Icon(Icons.Default.Refresh,null);Spacer(Modifier.width(6.dp));Text("Refresh")}
+ }else if(groups.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=10.dp),fontSize=12.sp)
+ else Column(verticalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.fillMaxWidth().padding(bottom=12.dp)){
+  groups.take(100).forEach{group->
+   val latest=group.calls.maxByOrNull{it.date}!!
+   val hasMissed=group.calls.any{it.type==CallLog.Calls.MISSED_TYPE}
+   var drag by remember(group.number){mutableFloatStateOf(0f)}
+   Row(Modifier.fillMaxWidth().pointerInput(group.number,group.calls.size){
+    detectHorizontalDragGestures(onHorizontalDrag={change,amount->drag+=amount;change.consume()},onDragEnd={when{drag>85f->onCall(group.number);drag < -85f->deleteGroup(group)};drag=0f})
+   }.background(card,RoundedCornerShape(16.dp)).clickable{timeline=group}.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+    Icon(when(latest.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(hasMissed)Color(0xFFFF453A)else Color(0xFF30D158),modifier=Modifier.size(21.dp))
+    Column(Modifier.weight(1f).padding(start=10.dp)){
+     Row(verticalAlignment=Alignment.CenterVertically){Text(group.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1,modifier=Modifier.weight(1f));if(hasMissed)Text("MISSED",color=Color(0xFFFF453A),fontSize=9.sp,fontWeight=FontWeight.Bold);if(group.calls.size>1)Text(" ×" + group.calls.size,color=fg.copy(alpha=.6f),fontSize=11.sp)}
+     Text(group.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(latest.date)),fontSize=11.sp,color=fg.copy(alpha=.62f),maxLines=1)
+     Text(formatCallDuration(latest.duration)+" • Tap for timeline · Swipe ← delete / → call",fontSize=10.sp,color=fg.copy(alpha=.48f),maxLines=1)
     }
-    LaunchedEffect(allowed,refresh,reload) {
-        if(allowed) {
-            loading=true
-            val result=withContext(Dispatchers.IO) { runCatching { loadCalls(ctx) } }
-            calls=result.getOrDefault(emptyList())
-            loadFailed=result.isFailure
-            loading=false
-        } else { calls=emptyList(); loadFailed=false }
-    }
-    val filtered=calls.filter { c -> when(filter) {
-        "Missed" -> c.type==CallLog.Calls.MISSED_TYPE
-        "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE
-        "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE
-        "Non-spam" -> !isLocallyReportedSpam(ctx,c.number)
-        else -> true
-    } }
-    if(!allowed) {
-        Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)) {
-            Text("Call history is turned off",color=fg,fontWeight=FontWeight.SemiBold,fontSize=15.sp)
-            Text("Allow Call log access to show incoming, outgoing and missed calls here.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp))
-            Button(onClick={permissionLauncher.launch(Manifest.permission.READ_CALL_LOG)},modifier=Modifier.padding(top=10.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF0A84FF)),shape=RoundedCornerShape(14.dp)) { Text("Enable call history") }
-        }
-    } else if(loading && calls.isEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(18.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) { CircularProgressIndicator(modifier=Modifier.size(20.dp),strokeWidth=2.dp); Text("Loading recent calls…",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(start=10.dp)) }
-    } else if(loadFailed || calls.isEmpty()) {
-        Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)) {
-            Text(if(loadFailed) "Unable to read call history" else "No recent calls found",color=fg,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
-            Text("Check Call log permission and set Smart Dialer Pro as your default phone app if Android requires it.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp))
-            OutlinedButton(onClick={reload++},modifier=Modifier.padding(top=8.dp),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.Refresh,null); Spacer(Modifier.width(6.dp)); Text("Refresh") }
-        }
-    } else if(filtered.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=10.dp),fontSize=12.sp)
-    else Column(verticalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.fillMaxWidth().padding(bottom=12.dp)) {
-        filtered.take(100).forEach { c ->
-            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).clickable { onNumber(c.number) }.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(when(c.type) {
-                    CallLog.Calls.INCOMING_TYPE -> Icons.Default.CallReceived
-                    CallLog.Calls.MISSED_TYPE -> Icons.Default.CallMissed
-                    else -> Icons.Default.CallMade
-                },null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF453A) else Color(0xFF30D158),modifier=Modifier.size(21.dp))
-                Column(Modifier.weight(1f).padding(start=10.dp)) {
-                    Text(c.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1)
-                    Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),
-                        fontSize=11.sp,color=fg.copy(alpha=.62f),maxLines=1)
-                    if(c.duration>0) Text(formatCallDuration(c.duration),fontSize=10.sp,color=fg.copy(alpha=.48f))
-                }
-                IconButton(onClick={onCall(c.number)}) { Icon(Icons.Default.Call,"Call back",tint=Color(0xFF30D158),modifier=Modifier.size(20.dp)) }
-            }
-        }
-    }
+    IconButton(onClick={onCall(group.number)}){Icon(Icons.Default.Call,"Call back",tint=Color(0xFF30D158),modifier=Modifier.size(20.dp))}
+   }
+  }
+ }
+ timeline?.let{group->AlertDialog(onDismissRequest={timeline=null},title={Text(group.name)},text={
+  Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text(group.number,color=fg.copy(alpha=.7f),fontSize=12.sp)
+   group.calls.sortedByDescending{it.date}.forEach{c->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+    Icon(when(c.type){CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;else->Icons.Default.CallMade},null,tint=if(c.type==CallLog.Calls.MISSED_TYPE)Color(0xFFFF453A)else Color(0xFF30D158))
+    Column(Modifier.weight(1f).padding(start=9.dp)){Text(when(c.type){CallLog.Calls.MISSED_TYPE->"Missed call";CallLog.Calls.INCOMING_TYPE->"Incoming call";CallLog.Calls.OUTGOING_TYPE->"Outgoing call";else->"Call"},fontWeight=FontWeight.Medium);Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(c.date)),fontSize=11.sp,color=fg.copy(alpha=.65f))}
+    Text(formatCallDuration(c.duration),fontSize=11.sp,color=fg.copy(alpha=.7f))
+   }}
+  }
+ },confirmButton={TextButton(onClick={timeline=null}){Text("Close")}},dismissButton={TextButton(onClick={deleteGroup(group);timeline=null}){Text("Delete all",color=Color(0xFFFF453A))}})}
 }
 private fun formatCallDuration(seconds:Long):String = String.format(Locale.getDefault(),"%d:%02d",seconds/60,seconds%60)
 
@@ -554,16 +566,23 @@ private fun lookupCallerName(context:Context,number:String):String? {
 
 private fun isLocallyReportedSpam(ctx:Context,number:String):Boolean = ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getStringSet("spam_numbers", emptySet())?.contains(number.filter{it.isDigit()})==true
 
-private fun loadCalls(ctx:Context):List<CallItem> {
-    val out=mutableListOf<CallItem>()
-    val uri=CallLog.Calls.CONTENT_URI.buildUpon().appendQueryParameter("limit","200").build()
-    ctx.contentResolver.query(uri,arrayOf(CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use { c ->
-        val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
-        while(c.moveToNext() && out.size<200) out.add(CallItem(c.getString(n)?:c.getString(p)?: "Unknown",c.getString(p)?: "",c.getInt(t),c.getLong(d),c.getLong(du)))
-    }
-    val grouped=LinkedHashMap<String,MutableList<CallItem>>()
-    out.forEach { grouped.getOrPut(it.number) { mutableListOf() }.add(it) }
-    return grouped.values.map { group -> group.first().copy(count=group.size) }
+private fun loadCalls(ctx:Context):List<CallItem>{
+ val out=mutableListOf<CallItem>()
+ val uri=CallLog.Calls.CONTENT_URI.buildUpon().appendQueryParameter("limit","300").build()
+ ctx.contentResolver.query(uri,arrayOf(CallLog.Calls._ID,CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),null,null,CallLog.Calls.DATE+" DESC")?.use{c->
+  val id=c.getColumnIndexOrThrow(CallLog.Calls._ID);val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+  while(c.moveToNext()&&out.size<300){val phone=c.getString(p)?:"";out.add(CallItem(c.getLong(id),c.getString(n)?.takeIf{it.isNotBlank()}?:phone.ifBlank{"Unknown"},phone,c.getInt(t),c.getLong(d),c.getLong(du)))}
+ }
+ return out
+}
+
+private fun loadCallTimeline(ctx:Context,number:String):List<CallItem>{
+ val out=mutableListOf<CallItem>()
+ ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,arrayOf(CallLog.Calls._ID,CallLog.Calls.CACHED_NAME,CallLog.Calls.NUMBER,CallLog.Calls.TYPE,CallLog.Calls.DATE,CallLog.Calls.DURATION),CallLog.Calls.NUMBER+" = ?",arrayOf(number),CallLog.Calls.DATE+" DESC")?.use{c->
+  val id=c.getColumnIndexOrThrow(CallLog.Calls._ID);val n=c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME);val p=c.getColumnIndexOrThrow(CallLog.Calls.NUMBER);val t=c.getColumnIndexOrThrow(CallLog.Calls.TYPE);val d=c.getColumnIndexOrThrow(CallLog.Calls.DATE);val du=c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+  while(c.moveToNext()){val phone=c.getString(p)?:"";out.add(CallItem(c.getLong(id),c.getString(n)?.takeIf{it.isNotBlank()}?:phone.ifBlank{"Unknown"},phone,c.getInt(t),c.getLong(d),c.getLong(du)))}
+ }
+ return out
 }
 
 private fun t9Encode(value:String):String {
@@ -576,50 +595,41 @@ private fun t9Encode(value:String):String {
     return value.uppercase().mapNotNull { map[it] }.joinToString("")
 }
 
-@Composable private fun RecordingLibrary(card:Color,fg:Color,onPermissions:()->Unit) {
-    val ctx=LocalContext.current
-    val allowed=if(Build.VERSION.SDK_INT>=33) ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_MEDIA_AUDIO)==PackageManager.PERMISSION_GRANTED else ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED
-    var audio by remember { mutableStateOf<List<AudioItem>>(emptyList()) }
-    var selectedInfo by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(allowed) { if(allowed) { loading=true; audio=withContext(Dispatchers.IO) { loadAudioFiles(ctx) }; loading=false } else audio=emptyList() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=10.dp,bottom=24.dp)) {
-        Text("Recordings",fontSize=25.sp,fontWeight=FontWeight.Bold,color=fg)
-        Text("Your audio files and supported call-recording status",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=14.dp))
-        Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(18.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("Recording files",color=fg,fontWeight=FontWeight.SemiBold); Text(if(loading) "Loading…" else "${audio.size} audio files found",color=fg.copy(alpha=.6f),fontSize=11.sp) }
-            if(!allowed) Button(onClick=onPermissions,shape=RoundedCornerShape(12.dp)){Text("Allow access")} else Icon(Icons.Default.AudioFile,null,tint=Color(0xFF0A84FF),modifier=Modifier.size(26.dp))
-        }
-        if(loading) Box(Modifier.fillMaxWidth().padding(22.dp),contentAlignment=Alignment.Center){CircularProgressIndicator()}
-        else if(audio.isEmpty()) Text("No audio recordings found yet.",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(vertical=16.dp))
-        audio.take(100).forEach { item ->
-            Row(Modifier.fillMaxWidth().padding(top=7.dp).background(card,RoundedCornerShape(15.dp)).clickable { runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,"audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{selectedInfo="No compatible audio player is available."} }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(Icons.Default.AudioFile,null,tint=Color(0xFF0A84FF))
-                Column(Modifier.weight(1f).padding(start=10.dp)) { Text(item.name,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp,maxLines=1); Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(item.date*1000))+" • "+formatRecordingDuration(item.duration),color=fg.copy(alpha=.6f),fontSize=10.sp) }
-                Icon(Icons.Default.PlayCircle,null,tint=Color(0xFF30D158))
-            }
-        }
-        Text("Call recording availability",fontWeight=FontWeight.Bold,color=fg,fontSize=16.sp,modifier=Modifier.padding(top=18.dp,bottom=5.dp))
-        listOf("Cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach { label ->
-            Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).clickable { selectedInfo="$label recording depends on Android version, manufacturer, carrier and app audio policy. This dialer will only use visible, Android-authorized capture. If the device blocks call audio, recording is unavailable." }.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("View device compatibility",color=fg.copy(alpha=.6f),fontSize=11.sp)}
-                Icon(Icons.Default.ChevronRight,null,tint=fg.copy(alpha=.6f))
-            }
-        }
-        Text("Recording status is never reported as active unless a supported capture source actually starts. No hidden microphone capture or platform bypass is used.",fontSize=11.sp,color=fg.copy(alpha=.62f),modifier=Modifier.padding(top=12.dp))
-    }
-    selectedInfo?.let { info -> AlertDialog(onDismissRequest={selectedInfo=null},title={Text("Recording information")},text={Text(info)},confirmButton={TextButton(onClick={selectedInfo=null}){Text("OK")}}) }
+@Composable private fun RecordingLibrary(card:Color,fg:Color,onPermissions:()->Unit){
+ val ctx=LocalContext.current
+ val folder=remember{File(ctx.getExternalFilesDir(null),"Recordings")}
+ var audio by remember{mutableStateOf<List<AudioItem>>(emptyList())};var info by remember{mutableStateOf<String?>(null)};var player by remember{mutableStateOf<MediaPlayer?>(null)};var playingPath by remember{mutableStateOf<String?>(null)};var playing by remember{mutableStateOf(false)}
+ fun reload(){audio=loadAudioFiles(folder)}
+ LaunchedEffect(Unit){audio=withContext(Dispatchers.IO){loadAudioFiles(folder)}}
+ DisposableEffect(Unit){onDispose{runCatching{player?.stop()};runCatching{player?.release()};player=null}}
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=10.dp,bottom=24.dp)){
+  Text("Recordings",fontSize=25.sp,fontWeight=FontWeight.Bold,color=fg)
+  Text("Only recordings created by Smart Dialer Pro are shown here.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=14.dp))
+  Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(18.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){Text("Private recording files",color=fg,fontWeight=FontWeight.SemiBold);Text(audio.size.toString() + " app recordings • " + (audio.sumOf{it.file.length()}/1024/1024) + " MB",color=fg.copy(alpha=.6f),fontSize=11.sp)}
+   IconButton(onClick={reload()}){Icon(Icons.Default.Refresh,"Refresh recordings",tint=Color(0xFF0A84FF))}
+  }
+  if(audio.isEmpty())Text("No Smart Dialer Pro recordings found.",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(vertical=16.dp))
+  audio.forEach{item->Row(Modifier.fillMaxWidth().padding(top=7.dp).background(card,RoundedCornerShape(15.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){
+   Icon(Icons.Default.AudioFile,null,tint=Color(0xFF0A84FF))
+   Column(Modifier.weight(1f).padding(start=10.dp)){Text(item.name,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp,maxLines=1);Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(item.date))+" • "+formatRecordingDuration(item.duration),color=fg.copy(alpha=.6f),fontSize=10.sp)}
+   IconButton(onClick={
+    if(playingPath==item.file.absolutePath&&playing){runCatching{player?.pause()};playing=false}
+    else{runCatching{player?.stop()};runCatching{player?.release()};val next=runCatching{MediaPlayer().apply{setDataSource(item.file.absolutePath);prepare();start();setOnCompletionListener{playing=false;playingPath=null}}}.getOrNull();player=next;playingPath=if(next!=null)item.file.absolutePath else null;playing=next!=null;if(next==null)info="This recording could not be played."}
+   }){Icon(if(playingPath==item.file.absolutePath&&playing)Icons.Default.PauseCircle else Icons.Default.PlayCircle,"Play recording",tint=Color(0xFF30D158),modifier=Modifier.size(27.dp))}
+   IconButton(onClick={if(item.file.delete())reload()else info="Could not delete this recording."}){Icon(Icons.Default.Delete,"Delete recording",tint=Color(0xFFFF453A))}
+  }}
+  Text("Call recording availability",fontWeight=FontWeight.Bold,color=fg,fontSize=16.sp,modifier=Modifier.padding(top=18.dp,bottom=5.dp))
+  listOf("Cellular calls","WhatsApp calls","IMO calls","Messenger calls","Telegram calls").forEach{label->Row(Modifier.fillMaxWidth().padding(top=6.dp).background(card,RoundedCornerShape(15.dp)).clickable{info="$label recording depends on Android version, manufacturer, carrier and app audio policy. Shizuku does not override Android call-audio capture restrictions. Audio is saved only when an authorized source successfully starts."}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(label,color=fg,fontWeight=FontWeight.Medium,fontSize=13.sp);Text("View device compatibility",color=fg.copy(alpha=.6f),fontSize=11.sp)};Icon(Icons.Default.ChevronRight,null,tint=fg.copy(alpha=.6f))}}
+  Text("Files are stored privately inside Smart Dialer Pro. Other apps' recordings and music are not scanned or displayed. Unsupported call-audio capture is reported as unavailable.",fontSize=11.sp,color=fg.copy(alpha=.62f),modifier=Modifier.padding(top=12.dp))
+ }
+ info?.let{AlertDialog(onDismissRequest={info=null},title={Text("Recording information")},text={Text(it)},confirmButton={TextButton(onClick={info=null}){Text("OK")}})}
 }
 
 private fun formatRecordingDuration(durationMs:Long):String { val total=(durationMs/1000L).coerceAtLeast(0L); return String.format(Locale.getDefault(),"%02d:%02d",total/60,total%60) }
-private fun loadAudioFiles(ctx:Context):List<AudioItem> {
-    val out=mutableListOf<AudioItem>()
-    runCatching { ctx.contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,arrayOf(android.provider.MediaStore.Audio.Media._ID,android.provider.MediaStore.Audio.Media.DISPLAY_NAME,android.provider.MediaStore.Audio.Media.DATE_ADDED,android.provider.MediaStore.Audio.Media.DURATION),null,null,android.provider.MediaStore.Audio.Media.DATE_ADDED+" DESC")?.use { cur ->
-        val id=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID);val name=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DISPLAY_NAME);val date=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATE_ADDED);val duration=cur.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DURATION)
-        while(cur.moveToNext() && out.size<300) { val fileId=cur.getLong(id);out.add(AudioItem(cur.getString(name)?: "Audio file",Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,fileId.toString()),cur.getLong(date),cur.getLong(duration))) }
-    } }
-    return out
-}
+private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
+ folder.listFiles()?.filter{it.isFile&&it.extension.lowercase(Locale.ROOT) in setOf("m4a","mp3","aac","3gp","wav")}?.sortedByDescending{it.lastModified()}?.take(300)?.map{AudioItem(it.name,it,it.lastModified(),0L)}?:emptyList()
+}.getOrDefault(emptyList())
 
 @Composable private fun SettingsPanel(card:Color,fg:Color,dark:Boolean,onDark:(Boolean)->Unit,onDefault:()->Unit,onPermissions:()->Unit,onRecordings:()->Unit,onFeatureChanged:()->Unit) {
     val context = LocalContext.current
@@ -672,7 +682,7 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
         SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected",card,fg,{infoTitle="Shizuku";infoMessage=if(shizuku) "Shizuku is connected. It does not bypass Android call-audio protection or grant hidden recording capabilities." else "Shizuku is optional. Start the Shizuku service from its own app before requesting access. Core dialer, contacts and call history do not require it."})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
-        SettingRow("About Smart Dialer Pro","Version 1.5.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.5.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
+        SettingRow("About Smart Dialer Pro","Version 1.6.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.6.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})

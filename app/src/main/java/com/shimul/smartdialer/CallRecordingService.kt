@@ -4,12 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
-import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.text.SimpleDateFormat
@@ -86,30 +84,12 @@ class CallRecordingService : Service() {
             runCatching { recorder?.release() }
             recorder = null
             active = false
-            outputFile?.takeIf { it.exists() && it.length() > 1024L }?.let { publishRecording(it, (System.currentTimeMillis() - startedAtMillis).coerceAtLeast(0L)) }
+            outputFile?.takeIf { it.exists() && it.length() > 1024L } // Keep the file in app-private storage; never publish it to the shared audio library.
             outputFile?.let { if (it.exists() && it.length() <= 1024L) it.delete() }
             outputFile = null
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    private fun publishRecording(file: File, durationMs: Long) {
-        if (Build.VERSION.SDK_INT >= 29) runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
-                put(MediaStore.Audio.Media.DURATION, durationMs)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Smart Dialer Pro")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-            values.clear()
-            values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-            contentResolver.update(uri, values, null, null)
-            file.delete()
-        }
     }
 
     private fun sourceName(source: Int) = when (source) {

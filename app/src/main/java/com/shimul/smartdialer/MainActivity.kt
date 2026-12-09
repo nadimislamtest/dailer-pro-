@@ -509,7 +509,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
  }
  fun deleteGroup(group:CallGroup){
   if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.WRITE_CALL_LOG)!=PackageManager.PERMISSION_GRANTED){writePermission.launch(Manifest.permission.WRITE_CALL_LOG);Toast.makeText(ctx,"Android may require Smart Dialer Pro to be the default Phone app.",Toast.LENGTH_LONG).show();return}
-  val result=runCatching{group.calls.forEach{c->ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI,"\${CallLog.Calls._ID} = ?",arrayOf(c.id.toString()))}}
+  val result=runCatching{group.calls.forEach{c->ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI,CallLog.Calls._ID + " = ?",arrayOf(c.id.toString()))}}
   if(result.isSuccess){val ids=group.calls.map{it.id}.toSet();calls=calls.filterNot{it.id in ids};Toast.makeText(ctx,"Call records deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(ctx,"Android did not allow deleting these records",Toast.LENGTH_LONG).show()
  }
  if(!allowed){
@@ -533,7 +533,7 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
    }.background(card,RoundedCornerShape(16.dp)).clickable{timeline=group}.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
     Icon(when(latest.type){CallLog.Calls.INCOMING_TYPE->Icons.Default.CallReceived;CallLog.Calls.MISSED_TYPE->Icons.Default.CallMissed;else->Icons.Default.CallMade},null,tint=if(hasMissed)Color(0xFFFF453A)else Color(0xFF30D158),modifier=Modifier.size(21.dp))
     Column(Modifier.weight(1f).padding(start=10.dp)){
-     Row(verticalAlignment=Alignment.CenterVertically){Text(group.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1,modifier=Modifier.weight(1f));if(hasMissed)Text("MISSED",color=Color(0xFFFF453A),fontSize=9.sp,fontWeight=FontWeight.Bold);if(group.calls.size>1)Text(" ×\${group.calls.size}",color=fg.copy(alpha=.6f),fontSize=11.sp)}
+     Row(verticalAlignment=Alignment.CenterVertically){Text(group.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1,modifier=Modifier.weight(1f));if(hasMissed)Text("MISSED",color=Color(0xFFFF453A),fontSize=9.sp,fontWeight=FontWeight.Bold);if(group.calls.size>1)Text(" ×" + group.calls.size,color=fg.copy(alpha=.6f),fontSize=11.sp)}
      Text(group.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(latest.date)),fontSize=11.sp,color=fg.copy(alpha=.62f),maxLines=1)
      Text(formatCallDuration(latest.duration)+" • Tap for timeline · Swipe ← delete / → call",fontSize=10.sp,color=fg.copy(alpha=.48f),maxLines=1)
     }
@@ -592,7 +592,7 @@ private fun t9Encode(value:String):String {
   Text("Recordings",fontSize=25.sp,fontWeight=FontWeight.Bold,color=fg)
   Text("Only recordings created by Smart Dialer Pro are shown here.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp,bottom=14.dp))
   Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(18.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text("Private recording files",color=fg,fontWeight=FontWeight.SemiBold);Text("\${audio.size} app recordings • \${audio.sumOf{it.file.length()}/1024/1024} MB",color=fg.copy(alpha=.6f),fontSize=11.sp)}
+   Column(Modifier.weight(1f)){Text("Private recording files",color=fg,fontWeight=FontWeight.SemiBold);Text(audio.size.toString() + " app recordings • " + (audio.sumOf{it.file.length()}/1024/1024) + " MB",color=fg.copy(alpha=.6f),fontSize=11.sp)}
    IconButton(onClick={reload()}){Icon(Icons.Default.Refresh,"Refresh recordings",tint=Color(0xFF0A84FF))}
   }
   if(audio.isEmpty())Text("No Smart Dialer Pro recordings found.",color=fg.copy(alpha=.65f),fontSize=13.sp,modifier=Modifier.padding(vertical=16.dp))

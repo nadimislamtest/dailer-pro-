@@ -10,8 +10,8 @@ android {
         applicationId = "com.shimul.smartdialer"
         minSdk = 28
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.9.5"
+        versionCode = 18
+        versionName = "1.9.6"
     }
     buildFeatures { compose = true }
     buildTypes {

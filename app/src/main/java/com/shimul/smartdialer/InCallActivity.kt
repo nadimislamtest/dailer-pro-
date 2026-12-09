@@ -3,6 +3,11 @@ package com.shimul.smartdialer
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.app.KeyguardManager
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.WindowManager
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.VideoProfile
@@ -37,10 +42,24 @@ import android.net.Uri
 class InCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val locked = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.BLACK
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        window.navigationBarColor = AndroidColor.BLACK
+        if (locked) {
+            window.setBackgroundDrawable(ColorDrawable(AndroidColor.BLACK))
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
+        } else {
+            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.attributes = window.attributes.apply {
+                width=(resources.displayMetrics.widthPixels*0.94f).toInt()
+                height=(resources.displayMetrics.heightPixels*0.78f).toInt()
+                gravity=Gravity.CENTER
+                dimAmount=0.58f
+            }
+        }
         setContent { InCallScreen(onFinish = { finish() }) }
     }
 

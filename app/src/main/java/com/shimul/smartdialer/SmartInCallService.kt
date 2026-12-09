@@ -87,6 +87,7 @@ class SmartInCallService : InCallService() {
             val channel = NotificationChannel(INCOMING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Full-screen incoming call interface"
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setSound(null, null)
                 enableVibration(true)
             }
             manager.createNotificationChannel(channel)
@@ -193,7 +194,7 @@ class SmartInCallService : InCallService() {
     }
 
     companion object {
-        private const val INCOMING_CHANNEL = "incoming_calls_fullscreen"
+        private const val INCOMING_CHANNEL = "incoming_calls_ringtone_v2"
         private const val INCOMING_NOTIFICATION_ID = 7101
         @Volatile var instance: SmartInCallService? = null
             private set

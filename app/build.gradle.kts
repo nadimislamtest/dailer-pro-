@@ -10,10 +10,17 @@ android {
         applicationId = "com.shimul.smartdialer"
         minSdk = 28
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
     }
     buildFeatures { compose = true }
+    buildTypes {
+        getByName("release") {
+            // Installable sideload build; replace with a private release keystore before store distribution.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

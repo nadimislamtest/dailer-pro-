@@ -115,6 +115,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var showCallingCard by remember { mutableStateOf(false) }
     var showCardEditor by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<String?>(null) }
+    var preferredPhoneAccount by remember { mutableStateOf<PhoneAccountHandle?>(null) }
     val requestCall: (String) -> Unit = { raw ->
         if(raw.isNotBlank()) {
             val prefs=ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE)
@@ -209,7 +210,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                         RecentCalls(card,fg,refresh,selectedFilter,{ number=it;page=Page.Keypad },requestCall)
                         }
                     }
-                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall) }
+                    Page.Keypad -> Box(Modifier.fillMaxWidth().weight(1f)) { DialerPanel(number,{number=it},card,fg,requestCall,{preferredPhoneAccount=it}) }
                     Page.Contacts -> ContactList(card,fg,false,refresh,{refresh++},requestCall,contactSearch,{contactSearch=it})
                     Page.Recordings -> RecordingLibrary(card,fg,onPermissions)
                     Page.Settings -> SettingsPanel(card,fg,dark,{dark=it},onDefaultDialer,onPermissions,{page=Page.Recordings},{featureRefresh++})
@@ -218,7 +219,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
         }
         if(showCardEditor) CallingCardEditor(onDismiss={showCardEditor=false},context=ctx)
         pendingCall?.let { numberToCall ->
-            SimSelectionDialog(numberToCall, onDismiss={pendingCall=null}, onSelected={ handle ->
+            SimSelectionDialog(numberToCall, preferredPhoneAccount, onDismiss={pendingCall=null}, onSelected={ handle ->
                 pendingCall=null
                 val permitted=ContextCompat.checkSelfPermission(ctx,Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED
                 val intent=Intent(if(permitted) Intent.ACTION_CALL else Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(numberToCall)))
@@ -230,11 +231,13 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
-@Composable private fun SimSelectionDialog(number:String,onDismiss:()->Unit,onSelected:(PhoneAccountHandle?)->Unit) {
+@Composable private fun SimSelectionDialog(number:String,preferred:PhoneAccountHandle?,onDismiss:()->Unit,onSelected:(PhoneAccountHandle?)->Unit) {
     val context=LocalContext.current
     val telecom=context.getSystemService(TelecomManager::class.java)
     val accounts=remember { runCatching { telecom.callCapablePhoneAccounts }.getOrDefault(emptyList()) }
-    if(accounts.size>1) {
+    if(preferred!=null) {
+        LaunchedEffect(number,preferred) { onSelected(preferred) }
+    } else if(accounts.size>1) {
         AlertDialog(onDismissRequest=onDismiss,title={Text("Choose SIM")},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 accounts.forEachIndexed { index,handle ->
@@ -287,7 +290,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     }
 }
 
-@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit) {
+@Composable private fun DialerPanel(number:String,onNumber:(String)->Unit,card:Color,fg:Color,onCall:(String)->Unit,onSimSelected:(PhoneAccountHandle?)->Unit) {
     val ctx=LocalContext.current
     val keypadView=LocalView.current
     val telecom=remember { ctx.getSystemService(TelecomManager::class.java) }
@@ -312,7 +315,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
                 }
             }
             DropdownMenu(expanded=showSimMenu,onDismissRequest={showSimMenu=false}) {
-                (simLabels.ifEmpty { listOf("SIM 1") }).forEachIndexed { index,label -> DropdownMenuItem(text={Text(label)},onClick={selectedSim=index.coerceAtMost((simLabels.size-1).coerceAtLeast(0));showSimMenu=false}) }
+                (simLabels.ifEmpty { listOf("SIM 1") }).forEachIndexed { index,label -> DropdownMenuItem(text={Text(label)},onClick={selectedSim=index.coerceAtMost((simLabels.size-1).coerceAtLeast(0));onSimSelected(simAccounts.getOrNull(index));showSimMenu=false}) }
             }
         }
         Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -660,10 +663,10 @@ private fun loadAudioFiles(folder:File):List<AudioItem> = runCatching{
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording is available only when Android, the phone manufacturer and carrier expose an authorized call-audio source. Many devices block third-party recording. The app never hides recording activity or captures microphone audio as a secret fallback."})
+        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording uses the phone microphone after a call connects. It does not require Shizuku or Wireless Debugging. The other caller may be quiet or absent when the phone is held to the ear; speaker mode may improve pickup. A visible notification remains active while recording."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
-        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("Only Android/OEM-authorized call-audio capture is attempted. Many Android devices block third-party call recording entirely. This app does not record VoIP calls by monitoring other apps, and does not fall back to secretly capturing microphone audio. A visible status notification is shown when capture is attempted; unsupported devices report unavailable.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
+        if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("The app records through the phone microphone, with a visible recording notification. Microphone capture may not clearly pick up the other caller, especially when the phone is held to the ear. Shizuku and Wireless Debugging are not required.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
         SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})

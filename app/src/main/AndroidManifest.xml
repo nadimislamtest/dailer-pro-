@@ -15,13 +15,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:allowBackup="true" android:label="Smart Dialer Pro" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.DIAL"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="tel"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="tel"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.CALL"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="tel"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.CALL_BUTTON"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
         </activity>
-        <service android:name=".SmartInCallService" android:permission="android.permission.BIND_INCALL_SERVICE" android:exported="true">
+        <service android:name=".SmartInCallService" android:label="Smart Dialer Pro" android:enabled="true" android:permission="android.permission.BIND_INCALL_SERVICE" android:exported="true">
             <meta-data android:name="android.telecom.IN_CALL_SERVICE_UI" android:value="true"/>
             <meta-data android:name="android.telecom.IN_CALL_SERVICE_RINGING" android:value="true"/>
             <intent-filter><action android:name="android.telecom.InCallService"/></intent-filter>

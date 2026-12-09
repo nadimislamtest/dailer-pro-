@@ -1,4 +1,3 @@
 <resources>
     <string name="app_name">Smart Dialer Pro</string>
-    <string name="call_recording_description">Call recording is attempted only through Android and device-manufacturer authorized audio capture. Unsupported devices report unavailable.</string>
 </resources>

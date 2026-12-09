@@ -7,7 +7,7 @@ Native Android dialer built with Kotlin and Jetpack Compose / Material 3.
 - Cached T9/contact indexes remain memoized while digits change; contact reads continue on the IO dispatcher.
 - Requests runtime permissions for contacts, call history, calling, SIM information, microphone recording and notifications when the app first opens.
 - Opens Android's official Default Phone App role prompt after the initial permission request.
-- Removed Shizuku SDK, provider, setup UI and unused accessibility-based call monitor. Call recording uses the microphone and does not require Shizuku or Wireless Debugging.
+- Removed the unused privileged-service integration, provider and accessibility-based call monitor. Call recording uses the phone microphone.
 - Removed unused write-contact and write-call-log permissions.
 
 ## Call recording limitations

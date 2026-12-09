@@ -25,7 +25,7 @@ object RecordingUiState {
     var accessibilityHelperEnabled by mutableStateOf(false)
 }
 
-/** Visible microphone recorder for cellular calls only; Android may restrict remote-call audio capture. */
+/** Visible cellular-call recorder using VOICE_RECOGNITION first and MIC only as a fallback. */
 class CallRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
@@ -69,6 +69,7 @@ class CallRecordingService : Service() {
         )
         var lastError: Exception? = null
         for ((source, sourceName) in sources) {
+            if (source == MediaRecorder.AudioSource.MIC) runCatching { SmartInCallService.instance?.enableRecordingSpeakerRoute() }
             val file = File(folder, safeLabel + "_" + stamp + "_" + sourceName.replace(" ", "") + ".3gp")
             val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
             try {
@@ -86,7 +87,7 @@ class CallRecordingService : Service() {
                 paused = false
                 RecordingUiState.isRecording = true
                 RecordingUiState.isPaused = false
-                RecordingUiState.status = "AMR 3GP active • $sourceName • Recording helper " + if (RecordingUiState.accessibilityHelperEnabled) "ON" else "OFF (enable it for two-way capture)"
+                RecordingUiState.status = "AMR 3GP active • $sourceName • Accessibility helper " + if (RecordingUiState.accessibilityHelperEnabled) "ON" else "OFF (enable for two-way capture)"
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("Recording active • cellular call"))
                 return
             } catch (error: Exception) {

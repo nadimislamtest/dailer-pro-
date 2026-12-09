@@ -80,6 +80,8 @@ class SmartInCallService : InCallService() {
         if (previousAudioMode == null) previousAudioMode = audioManager.mode
         // Cube-style compatibility mode used with VOICE_RECOGNITION on Android 10+.
         runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+    }
+    fun enableRecordingSpeakerRoute() {
         runCatching { setAudioRoute(CallAudioState.ROUTE_SPEAKER) }
     }
     fun restoreRecordingAudioRoute() {

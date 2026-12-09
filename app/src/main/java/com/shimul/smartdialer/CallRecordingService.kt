@@ -127,6 +127,7 @@ class CallRecordingService : Service() {
             runCatching { recorder?.reset() }
             runCatching { recorder?.release() }
             recorder = null
+            runCatching { SmartInCallService.instance?.restoreRecordingAudioRoute() }
             active = false
             paused = false
             RecordingUiState.isRecording = false

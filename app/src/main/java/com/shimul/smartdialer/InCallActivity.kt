@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.app.KeyguardManager
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
-import android.view.Gravity
 import android.view.WindowManager
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -42,24 +41,17 @@ import android.net.Uri
 class InCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val locked = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        window.statusBarColor = AndroidColor.TRANSPARENT
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+        )
+        window.statusBarColor = AndroidColor.BLACK
         window.navigationBarColor = AndroidColor.BLACK
-        if (locked) {
-            window.setBackgroundDrawable(ColorDrawable(AndroidColor.BLACK))
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
-        } else {
-            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.attributes = window.attributes.apply {
-                width=(resources.displayMetrics.widthPixels*0.94f).toInt()
-                height=(resources.displayMetrics.heightPixels*0.78f).toInt()
-                gravity=Gravity.CENTER
-                dimAmount=0.58f
-            }
-        }
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.BLACK))
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         setContent { InCallScreen(onFinish = { finish() }) }
     }
 
@@ -75,7 +67,7 @@ private fun InCallScreen(onFinish: () -> Unit) {
     val call = SmartCallState.currentCall
     val state = SmartCallState.state
     val prefs = remember { context.getSharedPreferences("dialer_features", Context.MODE_PRIVATE) }
-    val neon = remember { prefs.getString("call_theme", "neon") != "amoled" }
+    val neon = false // Pure AMOLED call UI.
     val number = call?.details?.handle?.schemeSpecificPart ?: "Unknown number"
     val contactName = remember(number) { findCallContactName(context, number) }
     val title = contactName ?: number
@@ -93,17 +85,13 @@ private fun InCallScreen(onFinish: () -> Unit) {
     }
     BackHandler(enabled = true) { (context as? Activity)?.moveTaskToBack(true) }
 
-    val background = if (neon) Brush.linearGradient(listOf(Color(0xFF09051B), Color(0xFF321044), Color(0xFF8B075D), Color(0xFF08051C))) else Brush.linearGradient(listOf(Color.Black, Color.Black))
-    val glass = if (neon) Color.White.copy(alpha = 0.17f) else Color(0xFF1B1B1F)
+    val background = Brush.linearGradient(listOf(Color.Black, Color.Black))
+    val glass = Color(0xFF202124)
     val foreground = Color.White
-    val accent = if (neon) Color(0xFFFF3D9A) else Color(0xFF3A3A3E)
+    val accent = Color(0xFF303136)
 
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Color.Black, surface = glass)) {
         Box(Modifier.fillMaxSize().background(background)) {
-            if (neon) {
-                Box(Modifier.fillMaxWidth().height(330.dp).align(Alignment.TopEnd).background(Brush.radialGradient(listOf(Color(0xFFB3137B).copy(alpha=.42f), Color.Transparent))))
-                Box(Modifier.fillMaxWidth().height(360.dp).align(Alignment.BottomStart).background(Brush.radialGradient(listOf(Color(0xFF2A3BCE).copy(alpha=.35f), Color.Transparent))))
-            }
             Column(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=24.dp, vertical=18.dp),
                 horizontalAlignment=Alignment.CenterHorizontally

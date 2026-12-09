@@ -359,7 +359,26 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
             OutlinedButton(onClick={onNumber("")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.Clear,null); Text("Clear",fontSize=11.sp) }
             OutlinedButton(onClick={val clip=ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; val pasted=clip.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.filter { it.isDigit() }.orEmpty(); if(pasted.isNotBlank()) onNumber(number+pasted) else Toast.makeText(ctx,"No phone number in clipboard",Toast.LENGTH_SHORT).show()},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.ContentPaste,null); Text("Paste",fontSize=11.sp) }
         }
-        if(number.isNotBlank()) OutlinedButton(onClick={runCatching { ctx.startActivity(Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).setType(ContactsContract.Contacts.CONTENT_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,number)) }.onFailure { Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show() },modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.PersonAdd,null); Spacer(Modifier.width(8.dp)); Text("Add number to contacts",fontSize=12.sp) }
+        if(number.isNotBlank()) {
+            OutlinedButton(
+                onClick={
+                    runCatching {
+                        val contactIntent = Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                            .setType(ContactsContract.Contacts.CONTENT_TYPE)
+                            .putExtra(ContactsContract.Intents.Insert.PHONE,number)
+                        ctx.startActivity(contactIntent)
+                    }.onFailure {
+                        Toast.makeText(ctx,"Contacts app unavailable",Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier=Modifier.fillMaxWidth(),
+                shape=RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.PersonAdd,null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add number to contacts",fontSize=12.sp)
+            }
+        }
     }
 }
 private fun openContactInGoogleOrSystem(context: Context, contactId: Long) {

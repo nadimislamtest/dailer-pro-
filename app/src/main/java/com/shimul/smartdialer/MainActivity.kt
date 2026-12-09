@@ -485,6 +485,68 @@ private fun loadContacts(ctx:Context):List<ContactItem> {
     return out.distinctBy { it.phone }
 }
 
+@Composable private fun RecentCalls(card:Color,fg:Color,refresh:Int,filter:String,onNumber:(String)->Unit,onCall:(String)->Unit) {
+    val ctx=LocalContext.current
+    val allowed=ContextCompat.checkSelfPermission(ctx,Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED
+    var reload by remember { mutableIntStateOf(0) }
+    var calls by remember { mutableStateOf<List<CallItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+    val permissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if(granted) reload++ else Toast.makeText(ctx,"Call history permission was not granted",Toast.LENGTH_LONG).show()
+    }
+    LaunchedEffect(allowed,refresh,reload) {
+        if(allowed) {
+            loading=true
+            val result=withContext(Dispatchers.IO) { runCatching { loadCalls(ctx) } }
+            calls=result.getOrDefault(emptyList())
+            loadFailed=result.isFailure
+            loading=false
+        } else { calls=emptyList(); loadFailed=false }
+    }
+    val filtered=calls.filter { c -> when(filter) {
+        "Missed" -> c.type==CallLog.Calls.MISSED_TYPE
+        "Incoming" -> c.type==CallLog.Calls.INCOMING_TYPE
+        "Outgoing" -> c.type==CallLog.Calls.OUTGOING_TYPE
+        "Non-spam" -> !isLocallyReportedSpam(ctx,c.number)
+        else -> true
+    } }
+    if(!allowed) {
+        Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)) {
+            Text("Call history is turned off",color=fg,fontWeight=FontWeight.SemiBold,fontSize=15.sp)
+            Text("Allow Call log access to show incoming, outgoing and missed calls here.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp))
+            Button(onClick={permissionLauncher.launch(Manifest.permission.READ_CALL_LOG)},modifier=Modifier.padding(top=10.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF0A84FF)),shape=RoundedCornerShape(14.dp)) { Text("Enable call history") }
+        }
+    } else if(loading && calls.isEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(18.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) { CircularProgressIndicator(modifier=Modifier.size(20.dp),strokeWidth=2.dp); Text("Loading recent calls…",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(start=10.dp)) }
+    } else if(loadFailed || calls.isEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(vertical=12.dp).background(card,RoundedCornerShape(18.dp)).padding(16.dp)) {
+            Text(if(loadFailed) "Unable to read call history" else "No recent calls found",color=fg,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+            Text("Check Call log permission and set Smart Dialer Pro as your default phone app if Android requires it.",color=fg.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.padding(top=4.dp))
+            OutlinedButton(onClick={reload++},modifier=Modifier.padding(top=8.dp),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.Refresh,null); Spacer(Modifier.width(6.dp)); Text("Refresh") }
+        }
+    } else if(filtered.isEmpty()) Text("No calls for this filter.",color=fg.copy(alpha=.65f),modifier=Modifier.padding(vertical=10.dp),fontSize=12.sp)
+    else Column(verticalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.fillMaxWidth().padding(bottom=12.dp)) {
+        filtered.take(100).forEach { c ->
+            Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).clickable { onNumber(c.number) }.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Icon(when(c.type) {
+                    CallLog.Calls.INCOMING_TYPE -> Icons.Default.CallReceived
+                    CallLog.Calls.MISSED_TYPE -> Icons.Default.CallMissed
+                    else -> Icons.Default.CallMade
+                },null,tint=if(c.type==CallLog.Calls.MISSED_TYPE) Color(0xFFFF453A) else Color(0xFF30D158),modifier=Modifier.size(21.dp))
+                Column(Modifier.weight(1f).padding(start=10.dp)) {
+                    Text(c.name,color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,maxLines=1)
+                    Text(c.number+" • "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(c.date))+(if(c.count>1) " • ${c.count} calls" else ""),
+                        fontSize=11.sp,color=fg.copy(alpha=.62f),maxLines=1)
+                    if(c.duration>0) Text(formatCallDuration(c.duration),fontSize=10.sp,color=fg.copy(alpha=.48f))
+                }
+                IconButton(onClick={onCall(c.number)}) { Icon(Icons.Default.Call,"Call back",tint=Color(0xFF30D158),modifier=Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+private fun formatCallDuration(seconds:Long):String = String.format(Locale.getDefault(),"%d:%02d",seconds/60,seconds%60)
+
 private fun lookupCallerName(context:Context,number:String):String? {
     if(number.isBlank() || ContextCompat.checkSelfPermission(context,Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED) return null
     return runCatching { context.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI,Uri.encode(number)),arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null } }.getOrNull()

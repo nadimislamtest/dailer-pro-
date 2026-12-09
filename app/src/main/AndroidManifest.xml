@@ -26,10 +26,6 @@
             <intent-filter><action android:name="android.telecom.InCallService"/></intent-filter>
         </service>
         <service android:name=".CallRecordingService" android:exported="false" android:foregroundServiceType="microphone"/>
-        <service android:name=".CallMonitorAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true" android:label="Smart Dialer call monitor">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/call_monitor_accessibility"/>
-        </service>
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
             <meta-data android:name="moe.shizuku.api" android:value="13"/>
         </provider>

@@ -98,7 +98,7 @@ fun SmartDialerApp(onDefaultDialer: () -> Unit, onPermissions: () -> Unit) {
     var featureRefresh by remember { mutableIntStateOf(0) }
     val ctx = LocalContext.current
     val isBangla = remember(featureRefresh) { ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("language","en")=="bn" }
-    val accentColor = remember(featureRefresh) { when(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("accent","cyan")) { "violet" -> Color(0xFF0A84FF); "green" -> Color(0xFF30D158); "orange" -> Color(0xFFFF9F0A); else -> Color(0xFF0A84FF) } }
+    val accentColor = remember(featureRefresh) { when(ctx.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getString("accent","blue")) { "green" -> Color(0xFF30D158); "orange" -> Color(0xFFFF9F0A); else -> Color(0xFF0A84FF) } }
     var showDialer by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("All") }
     var showCallingCard by remember { mutableStateOf(false) }
@@ -532,20 +532,23 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
     var showGestureInfo by remember { mutableStateOf(false) }
     var showDisplay by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
+    var showSounds by remember { mutableStateOf(false) }
+    var infoTitle by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf("") }
     val shizuku= remember { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp)) {
         Text("Settings",fontSize=28.sp,fontWeight=FontWeight.Medium,color=fg,modifier=Modifier.padding(vertical=20.dp))
         Text("Call Assist",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,bottom=8.dp))
         SettingRow("Caller ID & spam","Incoming number display + your local spam list",card,fg,{showSpamManager=true})
         Text("General",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=18.dp,bottom=8.dp))
-        SettingRow("Accessibility","Manage call monitor and assistive services",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))}})
+        SettingRow("Accessibility","View supported accessibility options",card,fg,{infoTitle="Accessibility";infoMessage="Accessibility permissions are controlled by Android for user safety. This dialer does not require accessibility access for ordinary cellular calling or call history."})
         SettingRow("Assisted dialing","Set default country code for local numbers",card,fg,{showAssisted=true})
-        SettingRow("Blocked numbers","Manage blocked callers",card,fg,{runCatching{context.startActivity(Intent("android.settings.BLOCKED_NUMBER_SETTINGS"))}.onFailure{Toast.makeText(context,"Blocked numbers settings unavailable",Toast.LENGTH_SHORT).show()}})
-        SettingRow("Calling accounts","SIM and calling account preferences",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_NETWORK_OPERATOR_SETTINGS))}.onFailure{Toast.makeText(context,"Open SIM settings from Android Settings",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Blocked numbers","Manage your local spam list",card,fg,{showSpamManager=true})
+        SettingRow("Calling accounts","SIM choice is shown when you place a call",card,fg,{infoTitle="Calling accounts";infoMessage="Available SIMs are detected from Android Telecom. When you place a call, choose the SIM in the in-app SIM selector. Carrier-level SIM settings remain managed by Android."})
         SettingRow("Display options","Choose accent color and interface density",card,fg,{showDisplay=true})
         SettingRow("Incoming call gesture","Swipe left to reject or right to answer while ringing",card,fg,{showGestureInfo=true})
-        SettingRow("Sounds and vibration","Ringtone, keypad tones and vibration",card,fg,{runCatching{context.startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))}})
-        SettingRow("Voicemail","Voicemail settings from your carrier",card,fg,{runCatching{context.startActivity(Intent("android.settings.VOICEMAIL_SETTINGS"))}.onFailure{Toast.makeText(context,"Voicemail settings unavailable",Toast.LENGTH_SHORT).show()}})
+        SettingRow("Sounds and vibration","Dialpad tones and haptic feedback",card,fg,{showSounds=true})
+        SettingRow("Voicemail","Carrier-managed voicemail settings",card,fg,{infoTitle="Voicemail";infoMessage="Voicemail number and setup are supplied by your mobile carrier. This screen explains the setting; Android or your carrier may provide the actual voicemail configuration."})
         SettingRow("Contact ringtones","Manage contact-specific ringtones",card,fg,{openGoogleContacts(context)})
         Text("Smart Dialer Pro",color=Color(0xFF0A84FF),fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(start=12.dp,top=20.dp,bottom=8.dp))
         Row(Modifier.fillMaxWidth().background(card,RoundedCornerShape(16.dp)).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("iOS-inspired dark appearance",color=fg);Text("Pure black, graphite surfaces and clean system typography",color=fg.copy(alpha=.6f),fontSize=12.sp)};Switch(dark,onDark)}
@@ -565,20 +568,29 @@ private fun loadAudioFiles(ctx:Context):List<AudioItem> {
                 context.getSharedPreferences("recording_preferences",Context.MODE_PRIVATE).edit().putBoolean("auto_recording_enabled",enabled).apply()
             })
         }
-        SettingRow("Recording compatibility","Only Android/OEM-authorized call audio sources are attempted; VoIP screen monitoring is not used",card,fg,{Toast.makeText(context,"Recording availability depends on Android and the phone manufacturer. Unsupported audio capture stays disabled.",Toast.LENGTH_LONG).show()})
+        SettingRow("Recording compatibility","View supported recording and device limitations",card,fg,{infoTitle="Recording compatibility";infoMessage="Recording is available only when Android, the phone manufacturer and carrier expose an authorized call-audio source. Many devices block third-party recording. The app never hides recording activity or captures microphone audio as a secret fallback."})
         var showRecordingInfo by remember { mutableStateOf(false) }
         SettingRow("Recording status","Tap to view recording setup and compatibility",card,fg,{showRecordingInfo=true})
         if(showRecordingInfo) AlertDialog(onDismissRequest={showRecordingInfo=false},title={Text("Recording status")},text={Text("Only Android/OEM-authorized call-audio capture is attempted. Many Android devices block third-party call recording entirely. This app does not record VoIP calls by monitoring other apps, and does not fall back to secretly capturing microphone audio. A visible status notification is shown when capture is attempted; unsupported devices report unavailable.")},confirmButton={TextButton(onClick={showRecordingInfo=false}){Text("OK")}})
         SettingRow("Recording library","Browse audio files saved on this device",card,fg,onRecordings)
-        SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected — start Shizuku first",card,fg,{if(shizuku){runCatching { if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) Shizuku.requestPermission(1001) }.onSuccess{Toast.makeText(context,"Shizuku permission request sent",Toast.LENGTH_SHORT).show()}}else Toast.makeText(context,"Start Shizuku first, then tap here",Toast.LENGTH_LONG).show()})
+        SettingRow("Shizuku service",if(shizuku) "Service connected" else "Not connected",card,fg,{infoTitle="Shizuku";infoMessage=if(shizuku) "Shizuku is connected. It does not bypass Android call-audio protection or grant hidden recording capabilities." else "Shizuku is optional. Start the Shizuku service from its own app before requesting access. Core dialer, contacts and call history do not require it."})
         SettingRow("Language","English / বাংলা interface preference",card,fg,{showLanguage=true})
-        SettingRow("Recording & privacy","Device compatibility and participant consent information",card,fg,{Toast.makeText(context,"Recording should be used with the other participant's consent",Toast.LENGTH_LONG).show()})
-        SettingRow("About Smart Dialer Pro","Version 1.4.0 • Built for Android",card,fg,{Toast.makeText(context,"Smart Dialer Pro 1.4.0",Toast.LENGTH_SHORT).show()})
+        SettingRow("Recording & privacy","Participant consent and recording indicator",card,fg,{infoTitle="Recording & privacy";infoMessage="Use call recording only where lawful and with required participant consent. Recording indicators and notifications remain visible whenever a supported recorder starts."})
+        SettingRow("About Smart Dialer Pro","Version 1.5.0 • iOS-inspired premium interface",card,fg,{infoTitle="Smart Dialer Pro";infoMessage="Version 1.5.0. Premium iOS-inspired appearance, asynchronous contact and call-history loading, Google-account-only contacts and a compact recording library."})
         if(showSpamManager) SpamNumberManager(context,{showSpamManager=false})
         if(showAssisted) AssistedDialingDialog(context,{showAssisted=false})
         if(showGestureInfo) AlertDialog(onDismissRequest={showGestureInfo=false},title={Text("Incoming call gestures")},text={Text("On an incoming call, swipe right to answer or left to reject. The standard Answer and End buttons remain available as accessible alternatives.")},confirmButton={TextButton(onClick={showGestureInfo=false}){Text("OK")}})
         if(showDisplay) DisplayOptionsDialog(context,{showDisplay=false;onFeatureChanged()})
         if(showLanguage) LanguageDialog(context,{showLanguage=false;onFeatureChanged()})
+        if(showSounds) AlertDialog(onDismissRequest={showSounds=false},title={Text("Sounds and vibration")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                var tones by remember { mutableStateOf(context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("dialpad_tones",false)) }
+                var haptics by remember { mutableStateOf(context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).getBoolean("haptics",true)) }
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Dialpad tones",modifier=Modifier.weight(1f));Switch(tones,{tones=it;context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).edit().putBoolean("dialpad_tones",it).apply()})}
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Haptic feedback",modifier=Modifier.weight(1f));Switch(haptics,{haptics=it;context.getSharedPreferences("dialer_features",Context.MODE_PRIVATE).edit().putBoolean("haptics",it).apply()})}
+            }
+        },confirmButton={TextButton(onClick={showSounds=false}){Text("Done")}})
+        infoTitle?.let { title -> AlertDialog(onDismissRequest={infoTitle=null},title={Text(title)},text={Text(infoMessage)},confirmButton={TextButton(onClick={infoTitle=null}){Text("OK")}}) }
     }
 }
 

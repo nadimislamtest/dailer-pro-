@@ -48,39 +48,51 @@ class CallRecordingService : Service() {
     }
 
     private fun startRecording(label: String) {
-        startForeground(NOTIFICATION_ID, notification("Starting visible microphone recording…"))
+        startForeground(NOTIFICATION_ID, notification("Preparing cellular call recording…"))
         val folder = File(getExternalFilesDir(null), "Recordings").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
-        val file = File(folder, safeLabel + "_" + stamp + ".m4a")
-        val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
-        try {
-            candidate.setAudioSource(MediaRecorder.AudioSource.MIC)
-            candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            candidate.setAudioEncodingBitRate(128000)
-            candidate.setAudioSamplingRate(44100)
-            candidate.setOutputFile(file.absolutePath)
-            candidate.prepare()
-            candidate.start()
-            recorder = candidate
-            outputFile = file
-            active = true
-            paused = false
-            RecordingUiState.isRecording = true
-            RecordingUiState.isPaused = false
-            RecordingUiState.status = "Microphone recording active; remote voice capture depends on speaker and device routing."
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("Recording active • cellular call"))
-        } catch (error: Exception) {
-            runCatching { candidate.reset() }
-            runCatching { candidate.release() }
-            runCatching { file.delete() }
-            RecordingUiState.isRecording = false
-            RecordingUiState.isPaused = false
-            RecordingUiState.status = "Microphone recording unavailable: " + (error.message ?: "permission or device restriction")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_CALL to "Direct call audio",
+            MediaRecorder.AudioSource.MIC to "Microphone"
+        )
+        var lastError: Exception? = null
+        for ((source, sourceName) in sources) {
+            val file = File(folder, safeLabel + "_" + stamp + "_" + sourceName.replace(" ", "") + ".m4a")
+            val candidate = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+            try {
+                candidate.setAudioSource(source)
+                candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                candidate.setAudioEncodingBitRate(128000)
+                candidate.setAudioSamplingRate(44100)
+                candidate.setOutputFile(file.absolutePath)
+                candidate.prepare()
+                candidate.start()
+                recorder = candidate
+                outputFile = file
+                active = true
+                paused = false
+                RecordingUiState.isRecording = true
+                RecordingUiState.isPaused = false
+                RecordingUiState.status = if (source == MediaRecorder.AudioSource.VOICE_CALL)
+                    "Direct call-audio source active; verify both voices on this device."
+                else
+                    "Microphone fallback active. For the other caller's voice, use speakerphone; Android may block direct call audio."
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("Recording active • cellular call"))
+                return
+            } catch (error: Exception) {
+                lastError = error
+                runCatching { candidate.reset() }
+                runCatching { candidate.release() }
+                runCatching { file.delete() }
+            }
         }
+        RecordingUiState.isRecording = false
+        RecordingUiState.isPaused = false
+        RecordingUiState.status = "Recording unavailable: " + (lastError?.message ?: "device restriction or microphone permission")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun pauseRecording() {

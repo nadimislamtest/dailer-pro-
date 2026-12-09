@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.media.MediaRecorder
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -21,6 +22,7 @@ object RecordingUiState {
     var isRecording by mutableStateOf(false)
     var isPaused by mutableStateOf(false)
     var status by mutableStateOf<String?>(null)
+    var accessibilityHelperEnabled by mutableStateOf(false)
 }
 
 /** Visible microphone recorder for cellular calls only; Android may restrict remote-call audio capture. */
@@ -48,16 +50,22 @@ class CallRecordingService : Service() {
     }
 
     private fun startRecording(label: String) {
+        runCatching { SmartInCallService.instance?.beginRecordingAudioRoute() }
         startForeground(NOTIFICATION_ID, notification("Preparing cellular call recording…"))
         val folder = File(getExternalFilesDir(null), "Recordings").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24)
         // VOICE_CALL may prepare successfully but deliver silence on restricted Android builds.
         // Prefer the physical microphone; speaker-assisted routing helps capture the remote voice.
-        val sources = listOf(
-            MediaRecorder.AudioSource.MIC to "Microphone",
+        // Cube ACR documents VOICE_RECOGNITION + an enabled accessibility connector
+        // as its Android 10+ compatibility path. Keep MIC only as a last-resort fallback.
+        val sources = if (Build.VERSION.SDK_INT >= 29) listOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION to "VoiceRecognition",
             MediaRecorder.AudioSource.VOICE_COMMUNICATION to "VoiceCommunication",
-            MediaRecorder.AudioSource.VOICE_RECOGNITION to "VoiceRecognition"
+            MediaRecorder.AudioSource.MIC to "MicrophoneFallback"
+        ) else listOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION to "VoiceCommunication",
+            MediaRecorder.AudioSource.MIC to "MicrophoneFallback"
         )
         var lastError: Exception? = null
         for ((source, sourceName) in sources) {
@@ -78,7 +86,7 @@ class CallRecordingService : Service() {
                 paused = false
                 RecordingUiState.isRecording = true
                 RecordingUiState.isPaused = false
-                RecordingUiState.status = "AMR-NB 3GP recording active via $sourceName. Speaker-assisted microphone capture; remote voice pickup depends on device restrictions."
+                RecordingUiState.status = "AMR 3GP active • $sourceName • Recording helper " + if (RecordingUiState.accessibilityHelperEnabled) "ON" else "OFF (enable it for two-way capture)"
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("Recording active • cellular call"))
                 return
             } catch (error: Exception) {
@@ -178,7 +186,10 @@ class CallRecordingService : Service() {
             else context.startService(intent)
         }
 
-        fun start(context: android.content.Context, label: String) = send(context, ACTION_START, label)
+        fun start(context: android.content.Context, label: String) {
+            runCatching { SmartInCallService.instance?.beginRecordingAudioRoute() }
+            send(context, ACTION_START, label)
+        }
         fun pause(context: android.content.Context) = send(context, ACTION_PAUSE)
         fun resume(context: android.content.Context) = send(context, ACTION_RESUME)
         fun stop(context: android.content.Context) = send(context, ACTION_STOP)

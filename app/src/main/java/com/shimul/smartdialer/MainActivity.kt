@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun requestMissingPermissions() {
         val missing = requiredPermissions().filter { ContextCompat.checkSelfPermission(this,it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray()) else requestDefaultDialer()
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -10,15 +10,17 @@ android {
         applicationId = "com.shimul.smartdialer"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.5.0"
     }
     buildFeatures { compose = true }
     buildTypes {
         getByName("release") {
             // Installable sideload build; replace with a private release keystore before store distribution.
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {

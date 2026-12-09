@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
     private fun requestDialerRole() {
-        if(Build.VERSION.SDK_INT>=Q) {
+        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q) {
             val rm=getSystemService(RoleManager::class.java)
             if(rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER))
                 roleResult.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER))
@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                     } }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
-                        Box(Modifier.width(150.dp).height(58.dp).clip(CircleShape).background(Green).clickable { if(number.isNotBlank()) placeCall(context,number,simChoices.getOrNull(selectedSim)?.handle) },contentAlignment=Alignment.Center) { Icon(Icons.Default.Call,null,tint=Color.White,size=30.dp) }
+                        Box(Modifier.width(150.dp).height(58.dp).clip(CircleShape).background(Green).clickable { if(number.isNotBlank()) placeCall(context,number,simChoices.getOrNull(selectedSim)?.handle) },contentAlignment=Alignment.Center) { Icon(Icons.Default.Call,null,tint=Color.White,modifier=Modifier.size(30.dp)) }
                         Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd) { if(number.isNotEmpty()) IconButton(onClick={number=number.dropLast(1)}) { Icon(Icons.Default.Backspace,null,tint=Color.White) } }
                     }
                 }
@@ -241,9 +241,9 @@ private fun placeCall(context:Context,number:String,handle:PhoneAccountHandle?) 
         Text(if(call.state==android.telecom.Call.STATE_ACTIVE) "Connected" else "Calling…",color=Muted)
         Spacer(Modifier.height(70.dp))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-            CallControl(Icons.Default.MicOff,"Mute",mute){mute=!mute;call.inCallService?.setMuted(mute)}
+            CallControl(Icons.Default.MicOff,"Mute",mute){mute=!mute;SmartCallState.service?.setMuted(mute)}
             CallControl(Icons.Default.Dialpad,"Keypad",false){ }
-            CallControl(Icons.Default.VolumeUp,"Speaker",speaker){speaker=!speaker;runCatching { call.inCallService?.setAudioRoute(if(speaker) android.telecom.CallAudioState.ROUTE_SPEAKER else android.telecom.CallAudioState.ROUTE_EARPIECE) }}
+            CallControl(Icons.Default.VolumeUp,"Speaker",speaker){speaker=!speaker;runCatching { SmartCallState.service?.setAudioRoute(if(speaker) android.telecom.CallAudioState.ROUTE_SPEAKER else android.telecom.CallAudioState.ROUTE_EARPIECE) }}
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(32.dp)) {
